@@ -37,6 +37,7 @@ class SampleTest extends Model
         'tr05_completed_at',
         'tr05_manuscript',
         'tr05_standard_qualifier',
+        'tr05_customs_suggested',
     ];
     protected $casts = [
         'tr05_alloted_at' => 'datetime',

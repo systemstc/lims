@@ -1,0 +1,633 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Customer;
+use App\Models\CustomerType;
+use App\Models\Department;
+use App\Models\LabSample;
+use App\Models\Ro;
+use App\Models\SampleCustodyLog;
+use App\Models\SampleRegistration;
+use App\Models\SampleTest;
+use App\Models\Standard;
+use App\Models\Test;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Validator;
+use Yajra\DataTables\Facades\DataTables;
+
+class CustomsInwardController extends Controller
+{
+    /**
+     * Display the Customs Physical Inward Sample Receipt & Dual-Bucket Registration page.
+     */
+    public function index(Request $request)
+    {
+        $roId = Session::get('ro_id') ?? 1;
+
+        $departments = Department::where('m13_status', 'ACTIVE')->orderBy('m13_name')->get();
+        $labSamples = LabSample::where('m14_status', 'ACTIVE')->orderBy('m14_name')->get();
+        $customerTypes = CustomerType::where('m09_status', 'ACTIVE')->get();
+        $standards = Standard::where('m15_status', 'ACTIVE')->orderBy('m15_method')->get();
+
+        // Top 50 commonly used active tests for quick initial bucket population
+        $availableTests = Test::where('m12_status', 'ACTIVE')
+            ->select('m12_test_id', 'm12_test_number', 'm12_name', 'm12_category', 'm15_standard_id')
+            ->orderBy('m12_name')
+            ->limit(100)
+            ->get();
+
+        return view('customs.inward_register', compact(
+            'departments',
+            'labSamples',
+            'customerTypes',
+            'standards',
+            'availableTests'
+        ));
+    }
+
+    /**
+     * Search Customs BE or ARN from swift_middleware database or microservice API.
+     */
+    public function searchBeOrArn(Request $request): JsonResponse
+    {
+        $search = trim($request->input('query', ''));
+
+        if (empty($search)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please provide a valid Bill of Entry (BE) Number or ARN.',
+            ], 422);
+        }
+
+        try {
+            $beItem = null;
+            $beHeader = null;
+            $supportingDocs = [];
+
+            // 1. Try querying via direct DB connection 'swift'
+            try {
+                $itemQuery = DB::connection('swift')->table('swift_be_items')
+                    ->where(function ($q) use ($search) {
+                        $q->where('boe_no', $search)
+                          ->orWhere('arn', $search);
+                    })
+                    ->orderBy('id', 'desc');
+
+                $beItem = $itemQuery->first();
+
+                if ($beItem) {
+                    $beHeader = DB::connection('swift')->table('swift_be_headers')
+                        ->where('id', $beItem->be_header_id)
+                        ->first();
+
+                    $supportingDocs = DB::connection('swift')->table('swift_supporting_docs')
+                        ->where('boe_no', $beItem->boe_no)
+                        ->get()
+                        ->toArray();
+                } else {
+                    // Try finding by header boe_no directly
+                    $beHeader = DB::connection('swift')->table('swift_be_headers')
+                        ->where('boe_no', $search)
+                        ->orderBy('id', 'desc')
+                        ->first();
+
+                    if ($beHeader) {
+                        $beItem = DB::connection('swift')->table('swift_be_items')
+                            ->where('be_header_id', $beHeader->id)
+                            ->first();
+                    }
+                }
+            } catch (\Throwable $dbEx) {
+                Log::warning('Direct swift DB connection failed, attempting microservice fallback: ' . $dbEx->getMessage());
+            }
+
+            // 2. Microservice HTTP API fallback if direct DB returned nothing or wasn't reachable
+            if (!$beItem && !$beHeader) {
+                $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'http://127.0.0.1:8000'));
+                try {
+                    $response = Http::timeout(3)->get("{$microserviceUrl}/api/v1/pga/be-search", [
+                        'query' => $search,
+                    ]);
+
+                    if ($response->successful() && $response->json('data')) {
+                        $remoteData = $response->json('data');
+                        $beItem = (object) ($remoteData['item'] ?? []);
+                        $beHeader = (object) ($remoteData['header'] ?? []);
+                        $supportingDocs = $remoteData['documents'] ?? [];
+                    }
+                } catch (\Throwable $httpEx) {
+                    Log::info('Microservice HTTP lookup omitted or unreachable: ' . $httpEx->getMessage());
+                }
+            }
+
+            // 3. If found in database or microservice:
+            if ($beHeader || $beItem) {
+                $rawPayload = [];
+                if ($beHeader && !empty($beHeader->raw_payload)) {
+                    $rawPayload = is_string($beHeader->raw_payload) ? json_decode($beHeader->raw_payload, true) : (array) $beHeader->raw_payload;
+                }
+
+                $boeNo = $beItem->boe_no ?? $beHeader->boe_no ?? $search;
+                $boeDate = $beItem->boe_date ?? $beHeader->boe_date ?? date('Y-m-d');
+                $siteId = $beItem->site_id ?? $beHeader->site_id ?? 'INMAA1';
+                $arn = $beItem->arn ?? null;
+                $itemNo = $beItem->item_no ?? 1;
+                $cthNo = $beItem->cth_no ?? ($rawPayload['cthNo'] ?? null);
+
+                $importerName = $rawPayload['importerName'] ?? $rawPayload['traderName'] ?? 'Customs Importer';
+                $importerIec = $rawPayload['iecCode'] ?? $rawPayload['importerIec'] ?? '';
+                $chaName = $rawPayload['chaName'] ?? $rawPayload['cbName'] ?? 'Customs Broker';
+                $goodsDescription = $rawPayload['goodsDescription'] ?? $rawPayload['itemDescription'] ?? 'Textile consignment under Customs Clearance';
+
+                // Extract suggested tests from payload
+                $suggestedTestNames = [];
+                if (!empty($rawPayload['suggestedTests']) && is_array($rawPayload['suggestedTests'])) {
+                    $suggestedTestNames = $rawPayload['suggestedTests'];
+                } elseif (!empty($rawPayload['testParameters']) && is_array($rawPayload['testParameters'])) {
+                    $suggestedTestNames = array_column($rawPayload['testParameters'], 'testName');
+                } else {
+                    // Standard statutory textile tests recommended for import clearance
+                    $suggestedTestNames = [
+                        'Determination of Banned Aryl Amines (Azo Dyes)',
+                        'Fibre Composition & Blend Analysis',
+                        'Formaldehyde Content',
+                        'pH Value of Aqueous Extract',
+                        'Heavy Metals Screening (Lead & Cadmium)'
+                    ];
+                }
+
+                // Match suggested tests against LIMS m12_tests
+                $mappedSuggestedTests = $this->matchTestsWithLims($suggestedTestNames);
+
+                return response()->json([
+                    'success' => true,
+                    'is_found' => true,
+                    'data' => [
+                        'boe_no'            => $boeNo,
+                        'boe_date'          => $boeDate,
+                        'site_id'           => $siteId,
+                        'arn'               => $arn,
+                        'item_no'           => $itemNo,
+                        'cth_no'            => $cthNo,
+                        'importer_name'     => $importerName,
+                        'importer_iec'      => $importerIec,
+                        'cha_name'          => $chaName,
+                        'goods_description' => $goodsDescription,
+                        'supporting_docs'   => $supportingDocs,
+                        'suggested_tests'   => $mappedSuggestedTests,
+                        'lims_sample_id'    => $beItem->lims_sample_id ?? null,
+                    ],
+                ]);
+            }
+
+            // 4. Not yet ingested into swift_middleware (e.g. physical sample arrived prior to EDI):
+            // Return placeholder template so the receptionist can proceed immediately with physical receipt!
+            $defaultTests = [
+                'Determination of Banned Aryl Amines (Azo Dyes)',
+                'Fibre Composition & Blend Analysis',
+                'pH Value of Aqueous Extract',
+            ];
+            $mappedDefaults = $this->matchTestsWithLims($defaultTests);
+
+            return response()->json([
+                'success' => true,
+                'is_found' => false,
+                'message' => "BE #{$search} not yet in electronic queue. Pre-populating form for physical counter receipt.",
+                'data' => [
+                    'boe_no'            => $search,
+                    'boe_date'          => date('Y-m-d'),
+                    'site_id'           => 'INMAA1',
+                    'arn'               => 'ARN-' . date('Y') . '-' . substr(md5($search . time()), 0, 8),
+                    'item_no'           => 1,
+                    'cth_no'            => '',
+                    'importer_name'     => '',
+                    'importer_iec'      => '',
+                    'cha_name'          => '',
+                    'goods_description' => 'Imported Textile Goods under Customs SWIFT Clearance',
+                    'supporting_docs'   => [],
+                    'suggested_tests'   => $mappedDefaults,
+                    'lims_sample_id'    => null,
+                ],
+            ]);
+
+        } catch (\Throwable $e) {
+            Log::error('CustomsInwardController@searchBeOrArn error: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Error querying Customs database: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Search active LIMS tests for auto-complete or live filtering.
+     */
+    public function searchLimsTests(Request $request): JsonResponse
+    {
+        $term = trim($request->input('term', ''));
+
+        $query = Test::where('m12_status', 'ACTIVE');
+
+        if (!empty($term)) {
+            $query->where(function ($q) use ($term) {
+                $q->where('m12_name', 'like', "%{$term}%")
+                  ->orWhere('m12_test_number', 'like', "%{$term}%")
+                  ->orWhere('m12_alias', 'like', "%{$term}%");
+            });
+        }
+
+        $tests = $query->select('m12_test_id', 'm12_test_number', 'm12_name', 'm12_category', 'm15_standard_id')
+            ->orderBy('m12_name')
+            ->limit(50)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'tests'   => $tests,
+        ]);
+    }
+
+    /**
+     * Process sample registration from Bucket B and link to Customs SWIFT.
+     */
+    public function registerSample(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'boe_no'            => 'required|string|max:50',
+            'boe_date'          => 'required|date',
+            'site_id'           => 'required|string|max:20',
+            'arn'               => 'nullable|string|max:60',
+            'item_no'           => 'nullable|integer',
+            'importer_name'     => 'required|string|max:255',
+            'importer_iec'      => 'nullable|string|max:30',
+            'cha_name'          => 'nullable|string|max:255',
+            'goods_description' => 'nullable|string',
+            'department_id'     => 'required|exists:m13_departments,m13_department_id',
+            'lab_sample_id'     => 'required|exists:m14_lab_samples,m14_lab_sample_id',
+            'priority'          => 'required|in:Normal,Tatkal',
+            'due_date'          => 'required|date',
+            'selected_tests'    => 'required|array|min:1',
+            'selected_tests.*.test_name' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        DB::beginTransaction();
+        try {
+            $roId = Session::get('ro_id') ?? 1;
+            $rawUserId = Session::get('user_id');
+            $userId = ($rawUserId && $rawUserId > 0) ? (int)$rawUserId : 1;
+            $custodyUserId = ($rawUserId && $rawUserId > 0) ? (int)$rawUserId : null;
+
+            // 1. Resolve or create paying/reporting Customer (Importer) in LIMS
+            $importerName = trim($request->input('importer_name'));
+            $customer = Customer::where('m07_name', $importerName)->first();
+
+            if (!$customer) {
+                $customer = Customer::create([
+                    'm04_ro_id'             => $roId,
+                    'm09_customer_type_id'  => 1, // Commercial
+                    'm07_name'              => $importerName,
+                    'm07_iec'               => $request->input('importer_iec', ''),
+                    'm07_status'            => 'ACTIVE',
+                    'tr01_created_by'       => $userId,
+                ]);
+            }
+
+            // 2. Process tests in Bucket B: Match or auto-create in m12_tests
+            $processedTests = [];
+            $m12TestIdsArray = [];
+
+            foreach ($request->input('selected_tests') as $testItem) {
+                $testName = trim($testItem['test_name']);
+                $testId = !empty($testItem['test_id']) ? (int) $testItem['test_id'] : null;
+                $isCustomsSuggested = !empty($testItem['is_customs_suggested']);
+
+                $testRecord = null;
+                if ($testId) {
+                    $testRecord = Test::find($testId);
+                }
+
+                if (!$testRecord) {
+                    // Try exact name match
+                    $testRecord = Test::where('m12_name', $testName)->first();
+                }
+
+                // If still not found in LIMS, auto-create it in m12_tests!
+                if (!$testRecord) {
+                    $testRecord = Test::create([
+                        'm10_sample_id'     => 1, // Textiles
+                        'm12_name'          => $testName,
+                        'm12_category'      => 'NUMERIC',
+                        'm12_input_mode'    => 'SINGLE',
+                        'm12_status'        => 'ACTIVE',
+                        'm13_department_id' => $request->department_id,
+                        'm14_lab_sample_id' => (string) $request->lab_sample_id,
+                        'm12_charge'        => 0,
+                        'tr01_created_by'   => $userId,
+                    ]);
+                    Log::info("CustomsInward: Auto-created new test in m12_tests: [ID: {$testRecord->m12_test_id}] {$testName}");
+                }
+
+                $processedEntry = [
+                    'test_id'               => $testRecord->m12_test_id,
+                    'test_number'           => $testRecord->m12_test_number,
+                    'test_name'             => $testRecord->m12_name,
+                    'standard_id'           => $testItem['standard_id'] ?? $testRecord->m15_standard_id ?? null,
+                    'is_customs_suggested'  => $isCustomsSuggested,
+                ];
+
+                $processedTests[] = $processedEntry;
+                $m12TestIdsArray[] = [
+                    'test_id'     => $testRecord->m12_test_id,
+                    'test_number' => $testRecord->m12_test_number,
+                    'standard_id' => $processedEntry['standard_id'],
+                ];
+            }
+
+            // 3. Generate standard LIMS Reference ID and Tracker ID
+            $refId = generateReferenceId($request->department_id, 1, 1, $request->lab_sample_id);
+            $tracId = generateTrackerId($refId);
+
+            // 4. Create SampleRegistration in tr04_sample_registrations
+            $arn = $request->arn ?: ('ARN-' . date('Y') . '-' . substr(md5($request->boe_no . $refId), 0, 8));
+
+            $registration = SampleRegistration::create([
+                'm04_ro_id'                 => $roId,
+                'tr04_reference_id'         => $refId,
+                'tr04_tracker_id'           => $tracId,
+                'm09_customer_type_id'      => 1,
+                'tr04_commercial_type'      => 1,
+                'm07_customer_id'           => $customer->m07_customer_id,
+                'm08_customer_location_id'  => 0,
+                'tr04_payment_by'           => 'first_party',
+                'tr04_report_to'            => json_encode(['first_party']),
+                'tr04_reference_no'         => $arn,
+                'tr04_reference_date'       => $request->boe_date,
+                'tr04_received_via'         => 'Customs Physical Inward',
+                'tr04_details'              => "Customs SWIFT BE: {$request->boe_no}, Port: {$request->site_id}, Item: " . ($request->item_no ?? 1),
+                'm13_department_id'         => $request->department_id,
+                'm14_lab_sample_id'         => $request->lab_sample_id,
+                'tr04_sample_type'          => $request->priority,
+                'tr04_number_of_samples'    => 1,
+                'tr04_sample_description'   => $request->goods_description ?: 'Customs Inward Textile Consignment',
+                'tr04_sample_mark'          => 'BE/' . $request->boe_no . '/ITM' . ($request->item_no ?? 1),
+                'tr04_be_no'                => $request->boe_no,
+                'tr04_sample_source'        => 'CUSTOMS_SWIFT',
+                'tr04_arn'                  => $arn,
+                'tr04_site_id'              => $request->site_id,
+                'tr04_item_seq_no'          => $request->item_no ?? 1,
+                'tr04_swift_status'         => 'IN_PROGRESS',
+                'm12_test_ids'              => json_encode($m12TestIdsArray),
+                'tr04_testing_charges'      => 0,
+                'tr04_additional_charges'   => 0,
+                'tr04_total_charges'        => 0,
+                'tr04_payment_status'       => 'NOT_APPLICABLE',
+                'tr04_expected_date'        => $request->due_date,
+                'tr04_progress'             => 'REGISTERED',
+                'tr04_current_custody_role' => 'Manager',
+                'tr04_created_by'           => $userId,
+            ]);
+
+            // 5. Create SampleTest rows in tr05_sample_tests
+            foreach ($processedTests as $testInfo) {
+                SampleTest::create([
+                    'tr04_sample_registration_id' => $registration->tr04_sample_registration_id,
+                    'm12_test_id'                 => $testInfo['test_id'],
+                    'm12_test_number'             => $testInfo['test_number'],
+                    'm04_ro_id'                   => $roId,
+                    'm15_standard_id'             => $testInfo['standard_id'],
+                    'tr05_status'                 => 'PENDING',
+                    'tr05_customs_suggested'      => $testInfo['is_customs_suggested'],
+                ]);
+            }
+
+            // 6. Record Initial Custody Log
+            SampleCustodyLog::create([
+                'tr04_sample_registration_id' => $registration->tr04_sample_registration_id,
+                'tr04_reference_id'           => $registration->tr04_reference_id,
+                'm04_ro_id'                   => $roId,
+                'from_role'                   => 'Customs Gate',
+                'from_user_id'                => $custodyUserId,
+                'from_name'                   => Session::get('name') ?? 'Reception Gate',
+                'to_role'                     => 'Manager',
+                'action_type'                 => 'REGISTRATION',
+                'clarification_remark'        => "Customs SWIFT sample inward confirmed. BE: {$request->boe_no}, Tests: " . count($processedTests),
+                'is_resolved'                 => true,
+            ]);
+
+            // 7. Update swift_middleware records if accessible
+            try {
+                DB::connection('swift')->table('swift_be_items')
+                    ->where('boe_no', $request->boe_no)
+                    ->where('item_no', $request->item_no ?? 1)
+                    ->update([
+                        'arn'            => $arn,
+                        'lims_sample_id' => $registration->tr04_reference_id,
+                        'status'         => 'REGISTERED',
+                        'updated_at'     => now(),
+                    ]);
+            } catch (\Throwable $swiftEx) {
+                Log::info("Could not update swift_middleware DB directly: " . $swiftEx->getMessage());
+            }
+
+            DB::commit();
+
+            return response()->json([
+                'success'       => true,
+                'message'       => "Customs Sample registered successfully into LIMS with Reference ID: {$refId}",
+                'reference_id'  => $refId,
+                'arn'           => $arn,
+                'redirect_url'  => route('view_registered_samples'),
+            ]);
+
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('CustomsInwardController@registerSample error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString()
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to register Customs sample: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Raise a clarification query to Indian Customs SWIFT (API 2.11).
+     */
+    public function raiseSwiftQuery(Request $request): JsonResponse
+    {
+        $request->validate([
+            'sample_id'    => 'required',
+            'query_reason' => 'required|string|min:5|max:1000',
+            'query_scope'  => 'required|in:SAMPLE_CLARIFICATION,TEST_AMENDMENT,DOCUMENTS_REQUIRED',
+        ]);
+
+        try {
+            $sample = SampleRegistration::where('tr04_sample_registration_id', $request->sample_id)
+                ->orWhere('tr04_reference_id', $request->sample_id)
+                ->firstOrFail();
+
+            $cleanRemark = trim($request->query_reason);
+
+            // Log query in swift_middleware if connected
+            try {
+                DB::connection('swift')->table('swift_queries')->insert([
+                    'boe_no'          => $sample->tr04_be_no,
+                    'site_id'         => $sample->tr04_site_id ?? 'INMAA1',
+                    'query_text'      => $cleanRemark,
+                    'query_type'      => $request->query_scope,
+                    'status'          => 'RAISED',
+                    'created_at'      => now(),
+                    'updated_at'      => now(),
+                ]);
+            } catch (\Throwable $ex) {}
+
+            // Update sample custody and clarification flags
+            $sample->update([
+                'tr04_is_under_clarification'      => 1,
+                'tr04_latest_clarification_remark' => "[SWIFT Query: {$request->query_scope}] {$cleanRemark}",
+                'tr04_swift_status'                => 'QUERY_RAISED',
+            ]);
+
+            // Dispatch to microservice API if active
+            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'http://127.0.0.1:8000'));
+            try {
+                Http::timeout(3)->post("{$microserviceUrl}/api/v1/internal/query/raise", [
+                    'boe_no'     => $sample->tr04_be_no,
+                    'site_id'    => $sample->tr04_site_id ?? 'INMAA1',
+                    'query_text' => $cleanRemark,
+                ]);
+            } catch (\Throwable $httpEx) {}
+
+            return response()->json([
+                'success' => true,
+                'message' => "Clarification query successfully dispatched to Indian Customs SWIFT for BE #{$sample->tr04_be_no}.",
+            ]);
+
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to raise SWIFT query: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Customs Queue view listing all active customs samples in LIMS.
+     */
+    public function customsQueue(Request $request)
+    {
+        $roId = Session::get('ro_id') ?? 1;
+
+        if ($request->ajax()) {
+            $samples = SampleRegistration::where('tr04_sample_source', 'CUSTOMS_SWIFT')
+                ->where('m04_ro_id', $roId)
+                ->with(['customer', 'sampleTests.test'])
+                ->orderBy('tr04_sample_registration_id', 'desc');
+
+            return DataTables::of($samples)
+                ->addColumn('be_info', function ($row) {
+                    return "<strong>BE: {$row->tr04_be_no}</strong><br><small class='text-muted'>Port: {$row->tr04_site_id} | ARN: {$row->tr04_arn}</small>";
+                })
+                ->addColumn('importer', function ($row) {
+                    return $row->customer->m07_name ?? 'N/A';
+                })
+                ->addColumn('tests_count', function ($row) {
+                    return $row->sampleTests->count() . ' Tests';
+                })
+                ->addColumn('lims_stage', function ($row) {
+                    $badgeClass = match ($row->tr04_progress) {
+                        'REGISTERED' => 'bg-info',
+                        'ALLOTED'    => 'bg-primary',
+                        'TESTED'     => 'bg-warning text-dark',
+                        'VERIFIED'   => 'bg-purple',
+                        'REPORTED'   => 'bg-success',
+                        default      => 'bg-secondary'
+                    };
+                    return "<span class='badge {$badgeClass}'>" . ($row->tr04_progress ?: 'REGISTERED') . "</span>";
+                })
+                ->addColumn('swift_status_badge', function ($row) {
+                    $badgeClass = match ($row->tr04_swift_status) {
+                        'RELEASED_NOC' => 'bg-success',
+                        'QUERY_RAISED' => 'bg-danger',
+                        'QUERY_REPLIED'=> 'bg-info',
+                        default        => 'bg-light text-dark border'
+                    };
+                    return "<span class='badge {$badgeClass}'>" . ($row->tr04_swift_status ?: 'IN_PROGRESS') . "</span>";
+                })
+                ->addColumn('actions', function ($row) {
+                    $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}'>Raise Query</button>";
+                    $viewBtn = "<a href='" . route('sample_history', ['id' => $row->tr04_sample_registration_id]) . "' class='btn btn-xs btn-outline-primary ms-1'>Track</a>";
+                    return $queryBtn . $viewBtn;
+                })
+                ->rawColumns(['be_info', 'lims_stage', 'swift_status_badge', 'actions'])
+                ->make(true);
+        }
+
+        return view('customs.queue');
+    }
+
+    /**
+     * Helper to match an array of test names against m12_tests.
+     */
+    private function matchTestsWithLims(array $testNames): array
+    {
+        $allTests = Test::where('m12_status', 'ACTIVE')
+            ->select('m12_test_id', 'm12_test_number', 'm12_name', 'm12_alias', 'm15_standard_id')
+            ->get();
+
+        $matched = [];
+
+        foreach ($testNames as $name) {
+            $cleanName = trim($name);
+            $found = null;
+
+            // 1. Exact match on name
+            $found = $allTests->first(function ($t) use ($cleanName) {
+                return strcasecmp($t->m12_name, $cleanName) === 0;
+            });
+
+            // 2. Partial / substring match
+            if (!$found) {
+                $found = $allTests->first(function ($t) use ($cleanName) {
+                    return stripos($t->m12_name, $cleanName) !== false || stripos($cleanName, $t->m12_name) !== false;
+                });
+            }
+
+            // 3. Match on alias
+            if (!$found) {
+                $found = $allTests->first(function ($t) use ($cleanName) {
+                    return !empty($t->m12_alias) && stripos($t->m12_alias, $cleanName) !== false;
+                });
+            }
+
+            $matched[] = [
+                'test_name'            => $cleanName,
+                'is_mapped'            => $found ? true : false,
+                'test_id'              => $found ? $found->m12_test_id : null,
+                'test_number'          => $found ? $found->m12_test_number : null,
+                'matched_lims_name'    => $found ? $found->m12_name : null,
+                'standard_id'          => $found ? $found->m15_standard_id : null,
+                'is_customs_suggested' => true,
+            ];
+        }
+
+        return $matched;
+    }
+}

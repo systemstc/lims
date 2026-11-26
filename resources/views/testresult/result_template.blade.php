@@ -457,10 +457,13 @@
                                                                 $existingParentVal = old('results.' . $test->m12_test_number . '.test.result', $existingMainTestResult->tr07_result ?? '');
                                                                 $hasMainVal = !empty(trim(strip_tags((string)$existingParentVal)));
                                                                 $mainRemarkVal = old('results.' . $test->m12_test_number . '.test.remarks', $cleanTestRemark($existingMainTestResult->tr07_remarks ?? ($existingMainTestResult?->remarkRecord?->m24_remark_text ?? (\App\Models\TestRemark::find($existingMainTestResult->m24_remark_id ?? 0)?->m24_remark_text ?? ''))));
+                                                                $hasExistingPrimaryResults = $existingTestResults->whereNotNull('m16_primary_test_id')->isNotEmpty();
+                                                                $showParentInput = $hasMainVal || !$hasExistingPrimaryResults;
                                                             @endphp
 
                                                             {{-- Badge state when parent result is not yet entered --}}
                                                             <div id="parent-badge-box-{{ $test->m12_test_number }}" style="{{ $hasMainVal ? 'display:none;' : '' }}">
+                                                            <div id="parent-badge-box-{{ $test->m12_test_number }}" style="{{ $showParentInput ? 'display:none;' : '' }}">
                                                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                                                     <button type="button" class="btn btn-outline-primary btn-xs btn-toggle-parent-input py-1 px-2" data-target="{{ $test->m12_test_number }}" title="Enter direct or overall result for this parent test">
                                                                         <em class="icon ni ni-plus-circle me-1"></em>Direct Result
@@ -470,6 +473,7 @@
 
                                                             {{-- Direct Parent Result Input Container --}}
                                                             <div id="parent-input-box-{{ $test->m12_test_number }}" style="{{ $hasMainVal ? '' : 'display:none;' }}">
+                                                            <div id="parent-input-box-{{ $test->m12_test_number }}" style="{{ $showParentInput ? '' : 'display:none;' }}">
                                                                 <div class="d-flex align-items-center justify-content-between mb-1">
                                                                     <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1 btn-hide-parent-input" data-target="{{ $test->m12_test_number }}" title="Hide parent result field">
                                                                         <em class="icon ni ni-cross"></em> Hide
@@ -999,8 +1003,19 @@
                                                             const secHidden = secRow.querySelector('.wysiwyg-hidden-val');
                                                             const secName = secRow.cells[1]?.textContent.trim() || 'Secondary Test';
                                                             const sVal = secWysiwyg ? secWysiwyg.innerText.trim() : (secHidden ? secHidden.value.trim() : '');
+                                                            const secId = secRow.getAttribute('data-secondary-test-id');
 
                                                             if (!sVal) {
+                                                            // Check if this secondary test has any custom fields with values
+                                                            const secCustomFieldRows = form.querySelectorAll(`.custom-field-row[data-test-number="${testNumber}"][data-primary-test-id="${priTestId}"][data-secondary-test-id="${secId}"]`);
+                                                            let hasSecCustomFieldVal = false;
+                                                            secCustomFieldRows.forEach(scf => {
+                                                                if (!isVisible(scf)) return;
+                                                                const v = scf.querySelector('.wysiwyg-editor-input')?.innerText.trim() || scf.querySelector('.wysiwyg-hidden-val, input[name$="[value]"]')?.value.trim();
+                                                                if (v) hasSecCustomFieldVal = true;
+                                                            });
+
+                                                            if (!sVal && !hasSecCustomFieldVal && !hasParentVal) {
                                                                 secRow.classList.add('row-invalid-highlight');
                                                                 markInvalid(secWysiwyg || secHidden, `${secName} (under Test #${testNumber}): Result value is required.`);
                                                             } else {
@@ -1009,11 +1024,22 @@
                                                         });
                                                     } else {
                                                         // Primary test without secondary rows: primary test result is required
+                                                        // Primary test without secondary rows: primary test result or custom fields required unless parent result already provided
                                                         const priWysiwyg = priRow.querySelector('.wysiwyg-editor-input');
                                                         const priHidden = priRow.querySelector('.wysiwyg-hidden-val');
                                                         const pVal = priWysiwyg ? priWysiwyg.innerText.trim() : (priHidden ? priHidden.value.trim() : '');
 
                                                         if (!pVal) {
+                                                        // Check if this primary test has any custom fields with values
+                                                        const priCustomFieldRows = form.querySelectorAll(`.custom-field-row[data-test-number="${testNumber}"][data-primary-test-id="${priTestId}"]`);
+                                                        let hasPriCustomFieldVal = false;
+                                                        priCustomFieldRows.forEach(pcf => {
+                                                            if (!isVisible(pcf)) return;
+                                                            const v = pcf.querySelector('.wysiwyg-editor-input')?.innerText.trim() || pcf.querySelector('.wysiwyg-hidden-val, input[name$="[value]"]')?.value.trim();
+                                                            if (v) hasPriCustomFieldVal = true;
+                                                        });
+
+                                                        if (!pVal && !hasPriCustomFieldVal && !hasParentVal) {
                                                             priRow.classList.add('row-invalid-highlight');
                                                             markInvalid(priWysiwyg || priHidden, `${priName} (under Test #${testNumber}): Result value is required.`);
                                                         } else {

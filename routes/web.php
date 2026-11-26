@@ -25,6 +25,7 @@ use App\Http\Controllers\AdminProfileController;
 use App\Http\Controllers\CustodyController;
 use App\Http\Controllers\ContractReviewController;
 use App\Http\Controllers\SampleTrackingController;
+use App\Http\Controllers\CustomsInwardController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
 
@@ -191,6 +192,14 @@ Route::middleware(['access_control'])->group(function () {
 
     // Blank Registration
     Route::match(['get', 'post'], 'blank-registration', [RegistrationController::class, 'blankRegistration'])->name('blank_registration');
+
+    // Customs SWIFT Inward & Dual-Bucket Test Mapping
+    Route::get('customs/inward', [CustomsInwardController::class, 'index'])->name('customs.inward');
+    Route::post('customs/search', [CustomsInwardController::class, 'searchBeOrArn'])->name('customs.search');
+    Route::get('customs/search-tests', [CustomsInwardController::class, 'searchLimsTests'])->name('customs.search_tests');
+    Route::post('customs/register', [CustomsInwardController::class, 'registerSample'])->name('customs.register');
+    Route::post('customs/raise-query', [CustomsInwardController::class, 'raiseSwiftQuery'])->name('customs.query');
+    Route::get('customs/queue', [CustomsInwardController::class, 'customsQueue'])->name('customs.queue');
 
     // ISO/IEC 17025 Clause 7.1 Contract Review Routes (Lab In-Charge / Technical Manager)
     Route::get('contract-reviews', [ContractReviewController::class, 'index'])->name('view_contract_reviews');
