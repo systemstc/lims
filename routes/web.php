@@ -26,6 +26,11 @@ use App\Http\Controllers\CustodyController;
 use App\Http\Controllers\ContractReviewController;
 use App\Http\Controllers\SampleTrackingController;
 use App\Http\Controllers\CustomsInwardController;
+use App\Http\Controllers\EquipmentController;
+use App\Http\Controllers\CalibrationController;
+use App\Http\Controllers\ChemicalController;
+use App\Http\Controllers\ChemicalInventoryController;
+use App\Http\Controllers\SolutionController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
 
@@ -479,3 +484,38 @@ Route::get('/forgot-password', [PasswordResetController::class, 'showForgotPassw
 Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->name('password.email');
 Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
 Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
+
+// ==============================================================
+// Laboratory Resources & Compliance Management Module (Phase 1)
+// ==============================================================
+Route::prefix('equipment')->name('equipment.')->group(function () {
+    Route::get('/', [EquipmentController::class, 'index'])->name('index');
+    Route::post('/store', [EquipmentController::class, 'store'])->name('store');
+    Route::get('/{id}', [EquipmentController::class, 'show'])->name('show');
+    Route::post('/{id}/update', [EquipmentController::class, 'update'])->name('update');
+});
+
+Route::prefix('calibration')->name('calibration.')->group(function () {
+    Route::get('/', [CalibrationController::class, 'index'])->name('index');
+    Route::post('/store', [CalibrationController::class, 'store'])->name('store');
+    Route::post('/{id}/review', [CalibrationController::class, 'review'])->name('review');
+});
+
+Route::prefix('chemicals')->name('chemicals.')->group(function () {
+    Route::get('/', [ChemicalController::class, 'index'])->name('index');
+    Route::post('/store', [ChemicalController::class, 'store'])->name('store');
+    Route::post('/{id}/update', [ChemicalController::class, 'update'])->name('update');
+});
+
+Route::prefix('chemical-inventory')->name('chemical-inventory.')->group(function () {
+    Route::get('/', [ChemicalInventoryController::class, 'index'])->name('index');
+    Route::post('/receipt/store', [ChemicalInventoryController::class, 'storeReceipt'])->name('receipt.store');
+    Route::post('/issue/store', [ChemicalInventoryController::class, 'storeIssue'])->name('issue.store');
+});
+
+Route::get('/chemical-transactions', [ChemicalInventoryController::class, 'transactions'])->name('chemical-transactions.index');
+
+Route::prefix('solutions')->name('solutions.')->group(function () {
+    Route::get('/', [SolutionController::class, 'index'])->name('index');
+    Route::post('/store', [SolutionController::class, 'store'])->name('store');
+});
