@@ -277,6 +277,11 @@ class TestResultController extends Controller
 
     public function templateTestResult(Request $request, $id)
     {
+        // If an Analyst accesses this route, redirect them to the Analyst manuscript result entry view
+        if (Session::get('role') === 'Analyst') {
+            return redirect()->route('manuscript_template', $id);
+        }
+
         ini_set('memory_limit', '512M');
         $route = '';
         // Get tests based on role
@@ -453,6 +458,11 @@ class TestResultController extends Controller
     }
     public function templateManuscript(Request $request, $id)
     {
+        // If a DEO accesses this route, redirect them to the DEO result entry view
+        if (Session::get('role') === 'DEO') {
+            return redirect()->route('template_manuscript', $id);
+        }
+
         // Get manuscripts based on role
         if (Session::get('role') === 'Manager') {
             $manuscripts = SampleTest::with([
@@ -1316,19 +1326,11 @@ class TestResultController extends Controller
                     return false;
                 };
 
-                // Collect all test numbers being submitted across results, sample_tests, custom_fields, manuscript_data, test_data
+                // Collect all test numbers being submitted across results, custom_fields, manuscript_data, test_data
                 $allSubmittingTestNumbers = collect();
 
                 if (!empty($request->results) && is_array($request->results)) {
                     $allSubmittingTestNumbers = $allSubmittingTestNumbers->merge(array_keys($request->results));
-                }
-
-                if (!empty($request->sample_tests) && is_array($request->sample_tests)) {
-                    $sampleTestIds = array_keys($request->sample_tests);
-                    $stdTestNumbers = SampleTest::whereIn('tr05_sample_test_id', $sampleTestIds)
-                        ->pluck('m12_test_number')
-                        ->filter();
-                    $allSubmittingTestNumbers = $allSubmittingTestNumbers->merge($stdTestNumbers);
                 }
 
                 if (!empty($request->custom_fields) && is_array($request->custom_fields)) {
@@ -1345,6 +1347,18 @@ class TestResultController extends Controller
                             $allSubmittingTestNumbers->push($td['test_id']);
                         }
                     }
+                }
+
+                // Scope to only test numbers that genuinely belong to this sample registration
+                $registration = SampleRegistration::where('tr04_reference_id', $request->registration_id)->first();
+                if ($registration) {
+                    $validTestNumbers = SampleTest::where('tr04_sample_registration_id', $registration->tr04_sample_registration_id)
+                        ->pluck('m12_test_number')
+                        ->map(fn($n) => (string)$n)
+                        ->toArray();
+                    $allSubmittingTestNumbers = $allSubmittingTestNumbers->filter(function ($num) use ($validTestNumbers) {
+                        return in_array((string)$num, $validTestNumbers);
+                    });
                 }
 
                 $allSubmittingTestNumbers = $allSubmittingTestNumbers->unique()->values();
@@ -1498,15 +1512,13 @@ class TestResultController extends Controller
                         $updatePayload['tr05_standard_qualifier'] = !empty(trim((string)$sampleTestData['standard_qualifier'])) ? trim((string)$sampleTestData['standard_qualifier']) : null;
                     }
 
-                    if (!empty($updatePayload)) {
-                        $updated = SampleTest::where('tr05_sample_test_id', $sampleTestId)
+                    if (!empty($updatePayload) && $regId) {
+                        SampleTest::where('tr04_sample_registration_id', $regId)
+                            ->where(function ($q) use ($sampleTestId) {
+                                $q->where('tr05_sample_test_id', $sampleTestId)
+                                  ->orWhere('m12_test_id', $sampleTestId);
+                            })
                             ->update($updatePayload);
-
-                        if (!$updated && $regId) {
-                            SampleTest::where('m12_test_id', $sampleTestId)
-                                ->where('tr04_sample_registration_id', $regId)
-                                ->update($updatePayload);
-                        }
                     }
                 }
             }
@@ -1615,7 +1627,9 @@ class TestResultController extends Controller
                         $cleanResult = trim(strip_tags((string)($testResult['result'] ?? '')));
                         $hasExistingId = !empty($testResult['result_id']);
 
-                        if ($cleanResult !== '' || $hasExistingId) {
+                        $hasRemark = !empty(trim((string)($testResult['remarks'] ?? '')));
+
+                        if ($cleanResult !== '' || $hasExistingId || $hasRemark) {
                             Log::info("Found Main Test Result for $testNumber");
                             $manuscriptContent = $request->test_calculation[$testNumber] ?? null;
                             $this->saveTestResult([
@@ -1641,8 +1655,10 @@ class TestResultController extends Controller
                             $cleanPrimary = trim(strip_tags((string)($primaryData['result'] ?? '')));
                             $hasExistingPrimaryId = !empty($primaryData['result_id']);
 
+                            $hasPrimaryRemark = !empty(trim((string)($primaryData['remarks'] ?? '')));
+
                             // Primary test without secondary tests (Direct result)
-                            if ($cleanPrimary !== '' || $hasExistingPrimaryId) {
+                            if ($cleanPrimary !== '' || $hasExistingPrimaryId || $hasPrimaryRemark) {
                                 Log::info("Saving Direct Result for Primary Test $primaryTestId");
                                 // Sub-manuscripts use the main test calculation if not specified specifically
                                 $manuscriptContent = $request->test_calculation[$testNumber]['primary_' . $primaryTestId]
@@ -1671,7 +1687,9 @@ class TestResultController extends Controller
                                     $cleanSec = trim(strip_tags((string)($secondaryData['result'] ?? '')));
                                     $hasExistingSecId = !empty($secondaryData['result_id']);
 
-                                    if ($cleanSec !== '' || $hasExistingSecId) {
+                                    $hasSecRemark = !empty(trim((string)($secondaryData['remarks'] ?? '')));
+
+                                    if ($cleanSec !== '' || $hasExistingSecId || $hasSecRemark) {
                                         $manuscriptContent = $request->test_calculation[$testNumber]['primary_' . $primaryTestId]['secondary_' . $secondaryTestId]
                                             ?? ($request->test_calculation[$testNumber] ?? null);
 

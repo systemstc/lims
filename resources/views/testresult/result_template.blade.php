@@ -305,7 +305,7 @@
                                                 <th style="width: 55px; text-align: center;">#</th>
                                                 <th style="min-width: 170px;">Test Name</th>
                                                 <th style="min-width: 280px;">Result / Entry</th>
-                                                <th style="width: 140px; text-align: center;">Action</th>
+                                                <th style="min-width: 170px; text-align: center;">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="testResultsBody">
@@ -462,7 +462,6 @@
                                                             @endphp
 
                                                             {{-- Badge state when parent result is not yet entered --}}
-                                                            <div id="parent-badge-box-{{ $test->m12_test_number }}" style="{{ $hasMainVal ? 'display:none;' : '' }}">
                                                             <div id="parent-badge-box-{{ $test->m12_test_number }}" style="{{ $showParentInput ? 'display:none;' : '' }}">
                                                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                                                     <button type="button" class="btn btn-outline-primary btn-xs btn-toggle-parent-input py-1 px-2" data-target="{{ $test->m12_test_number }}" title="Enter direct or overall result for this parent test">
@@ -472,7 +471,6 @@
                                                             </div>
 
                                                             {{-- Direct Parent Result Input Container --}}
-                                                            <div id="parent-input-box-{{ $test->m12_test_number }}" style="{{ $hasMainVal ? '' : 'display:none;' }}">
                                                             <div id="parent-input-box-{{ $test->m12_test_number }}" style="{{ $showParentInput ? '' : 'display:none;' }}">
                                                                 <div class="d-flex align-items-center justify-content-between mb-1">
                                                                     <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1 btn-hide-parent-input" data-target="{{ $test->m12_test_number }}" title="Hide parent result field">
@@ -536,8 +534,8 @@
                                                             </div>
                                                         @endif
                                                     </td>
-                                                    <td class="text-center align-middle" style="width: 140px;">
-                                                        <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-nowrap">
+                                                    <td class="text-center align-middle" style="min-width: 160px;">
+                                                        <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-wrap">
                                                             @if ($primaryTests->isNotEmpty())
                                                                 <button type="button"
                                                                     class="btn btn-outline-primary btn-xs py-1 px-2 fw-semibold add-primary-test text-nowrap"
@@ -555,6 +553,15 @@
                                                                 data-type="test"
                                                                 title="Add Custom Field">
                                                                 <em class="icon ni ni-plus"></em> Custom
+                                                            </button>
+                                                            <button type="button"
+                                                                class="btn btn-xs {{ !empty($mainRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} py-1 px-2 fw-semibold btn-open-remark text-nowrap"
+                                                                data-test-id="{{ $test->m12_test_id }}"
+                                                                data-test-number="{{ $test->m12_test_number }}"
+                                                                data-test-name="{{ $test->m12_name }}"
+                                                                data-field-prefix="results[{{ $test->m12_test_number }}][test]"
+                                                                title="{{ !empty($mainRemarkVal) ? 'Remark: ' . $mainRemarkVal : 'Add Remark' }}">
+                                                                <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($mainRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
                                                             </button>
                                                         </div>
                                                     </td>
@@ -655,8 +662,8 @@
                                                                             class="text-danger small d-block mt-1">{{ $message }}</span>
                                                                     @enderror
                                                                 </td>
-                                                                <td class="text-center align-middle" style="width: 140px;">
-                                                                    <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-nowrap">
+                                                                <td class="text-center align-middle" style="min-width: 160px;">
+                                                                    <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-wrap">
                                                                         <button type="button"
                                                                             class="btn btn-outline-danger btn-xs py-1 px-2 remove-test-row"
                                                                             data-type="primary"
@@ -684,6 +691,15 @@
                                                                             data-type="primary"
                                                                             title="Add Custom Field">
                                                                             <em class="icon ni ni-plus"></em> Custom
+                                                                        </button>
+                                                                        <button type="button"
+                                                                            class="btn btn-xs {{ !empty($priRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} py-1 px-2 fw-semibold btn-open-remark text-nowrap"
+                                                                            data-test-id="{{ $test->m12_test_id }}"
+                                                                            data-test-number="{{ $test->m12_test_number }}"
+                                                                            data-test-name="{{ $primaryTest->m16_name ?? $test->m12_name }}"
+                                                                            data-field-prefix="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}]"
+                                                                            title="{{ !empty($priRemarkVal) ? 'Remark: ' . $priRemarkVal : 'Add Remark' }}">
+                                                                            <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($priRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
                                                                         </button>
                                                                     </div>
                                                                 </td>
@@ -783,8 +799,8 @@
                                                                                     class="text-danger small d-block mt-1">{{ $message }}</span>
                                                                             @enderror
                                                                         </td>
-                                                                        <td class="text-center align-middle" style="width: 140px;">
-                                                                            <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-nowrap">
+                                                                        <td class="text-center align-middle" style="min-width: 160px;">
+                                                                            <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-wrap">
                                                                                 <button type="button"
                                                                                     class="btn btn-outline-danger btn-xs py-1 px-2 remove-test-row"
                                                                                     data-type="secondary"
@@ -803,6 +819,15 @@
                                                                                     data-type="secondary"
                                                                                     title="Add Custom Field">
                                                                                     <em class="icon ni ni-plus"></em> Custom
+                                                                                </button>
+                                                                                <button type="button"
+                                                                                    class="btn btn-xs {{ !empty($secRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} py-1 px-2 fw-semibold btn-open-remark text-nowrap"
+                                                                                    data-test-id="{{ $test->m12_test_id }}"
+                                                                                    data-test-number="{{ $test->m12_test_number }}"
+                                                                                    data-test-name="{{ $secondaryTest->m17_name ?? $test->m12_name }}"
+                                                                                    data-field-prefix="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][secondary_tests][{{ $secondaryTest->m17_secondary_test_id }}]"
+                                                                                    title="{{ !empty($secRemarkVal) ? 'Remark: ' . $secRemarkVal : 'Add Remark' }}">
+                                                                                    <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($secRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
                                                                                 </button>
                                                                             </div>
                                                                         </td>
@@ -1005,7 +1030,6 @@
                                                             const sVal = secWysiwyg ? secWysiwyg.innerText.trim() : (secHidden ? secHidden.value.trim() : '');
                                                             const secId = secRow.getAttribute('data-secondary-test-id');
 
-                                                            if (!sVal) {
                                                             // Check if this secondary test has any custom fields with values
                                                             const secCustomFieldRows = form.querySelectorAll(`.custom-field-row[data-test-number="${testNumber}"][data-primary-test-id="${priTestId}"][data-secondary-test-id="${secId}"]`);
                                                             let hasSecCustomFieldVal = false;
@@ -1023,13 +1047,11 @@
                                                             }
                                                         });
                                                     } else {
-                                                        // Primary test without secondary rows: primary test result is required
                                                         // Primary test without secondary rows: primary test result or custom fields required unless parent result already provided
                                                         const priWysiwyg = priRow.querySelector('.wysiwyg-editor-input');
                                                         const priHidden = priRow.querySelector('.wysiwyg-hidden-val');
                                                         const pVal = priWysiwyg ? priWysiwyg.innerText.trim() : (priHidden ? priHidden.value.trim() : '');
 
-                                                        if (!pVal) {
                                                         // Check if this primary test has any custom fields with values
                                                         const priCustomFieldRows = form.querySelectorAll(`.custom-field-row[data-test-number="${testNumber}"][data-primary-test-id="${priTestId}"]`);
                                                         let hasPriCustomFieldVal = false;
@@ -1112,6 +1134,7 @@
                                     function submitForm(actionValue) {
                                         const form = document.getElementById('testResultForm');
                                         syncAllWysiwygEditors();
+                                        if (window.syncAllRemarksFromSection) window.syncAllRemarksFromSection();
 
                                         if (actionValue === 'DRAFT') {
                                             // Save as Draft: Incomplete entries allowed!
@@ -1228,24 +1251,24 @@
                                         $('#modalPreviewTestDate').text(testDateVal);
                                         $('#modalPreviewPerfDate').text(perfDateVal);
 
-                                        const remarksVal = document.querySelector('textarea[name="remarks"]')?.value || '';
-                                        if (remarksVal.trim()) {
-                                            $('#previewRemarksContainer').removeClass('d-none');
-                                            $('#previewRemarksText').text(remarksVal);
-                                        } else {
-                                            $('#previewRemarksContainer').addClass('d-none');
-                                        }
-
-                                        // Table rows
+                                        // Table rows & Remarks collection
                                         const $tbody = $('#previewResultsTableBody');
                                         $tbody.empty();
 
                                         const rows = document.querySelectorAll('#testResultsBody tr');
                                         let lastMainTestName = '';
                                         let lastStandardMethod = '';
+                                        let previewRemarksList = [];
 
                                         rows.forEach(tr => {
                                             if (tr.classList.contains('d-none') || tr.style.display === 'none') return;
+
+                                            const remInput = tr.querySelector('.row-remark-text');
+                                            const starSpan = tr.querySelector('.row-remark-star');
+                                            const remVal = remInput ? (remInput.value || '').trim() : '';
+                                            const starStr = (starSpan && starSpan.style.display !== 'none' && starSpan.textContent.trim()) 
+                                                ? starSpan.textContent.trim() 
+                                                : (remVal ? '*' : '');
 
                                             if (tr.classList.contains('test-main-row')) {
                                                 const serial = tr.cells[0]?.textContent.trim() || '';
@@ -1264,9 +1287,18 @@
                                                 const isParentBoxVisible = parentInputBox ? (parentInputBox.style.display !== 'none' && !parentInputBox.classList.contains('d-none')) : false;
                                                 const hasDirectParentResult = wysiwygDiv && (!parentInputBox || (isParentBoxVisible && wysiwygDiv.innerText.trim() !== ''));
 
+                                                if (remVal) {
+                                                    previewRemarksList.push({
+                                                        star: starStr,
+                                                        label: testName,
+                                                        text: remVal
+                                                    });
+                                                }
+
                                                 if (hasDirectParentResult) {
                                                     const resultVal = wysiwygDiv.innerHTML.trim() || '-';
                                                     const unitVal = unitInput ? unitInput.value.trim() : '-';
+                                                    const starHtml = starStr ? `<span class="text-danger fw-bold ms-1" style="font-size: 14px;" title="Remark: ${escapeHtml(remVal)} (${escapeHtml(starStr)})">${escapeHtml(starStr)}</span>` : '';
 
                                                     $tbody.append(`
                                                         <tr class="fw-semibold bg-white border-bottom">
@@ -1276,7 +1308,7 @@
                                                                 ${stdMethod ? `<br><small class="text-muted"><em class="icon ni ni-property-alt me-1 text-primary"></em>${escapeHtml(stdMethod)}</small>` : ''}
                                                             </td>
                                                             <td class="align-middle text-muted small"><em>${parentInputBox ? 'Parent Result (Direct / Summary)' : 'Main Test'}</em></td>
-                                                            <td class="align-middle text-primary fw-bold">${resultVal}</td>
+                                                            <td class="align-middle text-primary fw-bold">${resultVal}${starHtml}</td>
                                                             <td class="text-center align-middle">${escapeHtml(unitVal) || '-'}</td>
                                                         </tr>
                                                     `);
@@ -1304,6 +1336,15 @@
                                                 const resultVal = wysiwygDiv ? (wysiwygDiv.innerHTML.trim() || '-') : '-';
                                                 const unitVal = unitInput ? unitInput.value.trim() : '-';
 
+                                                if (remVal) {
+                                                    previewRemarksList.push({
+                                                        star: starStr,
+                                                        label: `${lastMainTestName} - ${paramName}`,
+                                                        text: remVal
+                                                    });
+                                                }
+                                                const starHtml = starStr ? `<span class="text-danger fw-bold ms-1" style="font-size: 14px;" title="Remark: ${escapeHtml(remVal)} (${escapeHtml(starStr)})">${escapeHtml(starStr)}</span>` : '';
+
                                                 $tbody.append(`
                                                     <tr class="bg-white border-bottom">
                                                         <td class="text-center align-middle">${serial}</td>
@@ -1315,7 +1356,7 @@
                                                             <strong class="text-dark">${escapeHtml(paramName)}</strong>
                                                             ${requirement ? `<br><small class="text-info">${escapeHtml(requirement)}</small>` : ''}
                                                         </td>
-                                                        <td class="align-middle text-primary fw-bold">${resultVal}</td>
+                                                        <td class="align-middle text-primary fw-bold">${resultVal}${starHtml}</td>
                                                         <td class="text-center align-middle">${escapeHtml(unitVal) || '-'}</td>
                                                     </tr>
                                                 `);
@@ -1328,6 +1369,15 @@
                                                 const resultVal = wysiwygDiv ? (wysiwygDiv.innerHTML.trim() || '-') : '-';
                                                 const unitVal = unitInput ? unitInput.value.trim() : '-';
 
+                                                if (remVal) {
+                                                    previewRemarksList.push({
+                                                        star: starStr,
+                                                        label: `${lastMainTestName} - ${secName}`,
+                                                        text: remVal
+                                                    });
+                                                }
+                                                const starHtml = starStr ? `<span class="text-danger fw-bold ms-1" style="font-size: 14px;" title="Remark: ${escapeHtml(remVal)} (${escapeHtml(starStr)})">${escapeHtml(starStr)}</span>` : '';
+
                                                 $tbody.append(`
                                                     <tr class="bg-white border-bottom">
                                                         <td class="text-center align-middle">${serial}</td>
@@ -1338,7 +1388,7 @@
                                                             <span class="badge badge-dim bg-info me-1">Secondary</span>
                                                             <span>${escapeHtml(secName)}</span>
                                                         </td>
-                                                        <td class="align-middle text-primary fw-bold">${resultVal}</td>
+                                                        <td class="align-middle text-primary fw-bold">${resultVal}${starHtml}</td>
                                                         <td class="text-center align-middle">${escapeHtml(unitVal) || '-'}</td>
                                                     </tr>
                                                 `);
@@ -1354,6 +1404,15 @@
                                                 const resultVal = wysiwygDiv ? wysiwygDiv.innerHTML.trim() : (valInput ? valInput.value.trim() : '-');
                                                 const unitVal = unitInput ? unitInput.value.trim() : '-';
 
+                                                if (remVal) {
+                                                    previewRemarksList.push({
+                                                        star: starStr,
+                                                        label: `${lastMainTestName} - ${fieldName}`,
+                                                        text: remVal
+                                                    });
+                                                }
+                                                const starHtml = starStr ? `<span class="text-danger fw-bold ms-1" style="font-size: 14px;" title="Remark: ${escapeHtml(remVal)} (${escapeHtml(starStr)})">${escapeHtml(starStr)}</span>` : '';
+
                                                 $tbody.append(`
                                                     <tr class="bg-white border-bottom">
                                                         <td class="text-center align-middle">${serial}</td>
@@ -1364,12 +1423,30 @@
                                                             <span class="badge badge-dim bg-warning text-dark me-1">Custom</span>
                                                             <span>${escapeHtml(fieldName)}</span>
                                                         </td>
-                                                        <td class="align-middle text-dark fw-bold">${resultVal || '-'}</td>
+                                                        <td class="align-middle text-dark fw-bold">${resultVal || '-'}${starHtml}</td>
                                                         <td class="text-center align-middle">${escapeHtml(unitVal) || '-'}</td>
                                                     </tr>
                                                 `);
                                             }
                                         });
+
+                                        // Populate remarks at the bottom
+                                        const generalRemark = (document.querySelector('textarea[name="remarks"]')?.value || '').trim();
+                                        if (previewRemarksList.length > 0 || generalRemark) {
+                                            let remarksHtml = '<div class="card bg-lighter border p-3 mt-2"><h6 class="fs-12px text-uppercase fw-bold text-secondary mb-2"><em class="icon ni ni-notes me-1 text-info"></em> Technical Observations & Remarks</h6><ul class="list-unstyled mb-0 small">';
+                                            previewRemarksList.forEach(item => {
+                                                remarksHtml += `<li class="mb-1"><span class="text-danger fw-bold me-1">${escapeHtml(item.star)}</span> <strong>${escapeHtml(item.label)}:</strong> <span class="text-dark">${escapeHtml(item.text)}</span></li>`;
+                                            });
+                                            if (generalRemark) {
+                                                remarksHtml += `<li class="mt-2 pt-2 border-top"><strong class="text-muted">General Remark:</strong> <span class="text-dark">${escapeHtml(generalRemark)}</span></li>`;
+                                            }
+                                            remarksHtml += '</ul></div>';
+                                            $('#previewRemarksContainer').removeClass('d-none');
+                                            $('#previewRemarksText').html(remarksHtml);
+                                        } else {
+                                            $('#previewRemarksContainer').addClass('d-none');
+                                            $('#previewRemarksText').empty();
+                                        }
                                     }
 
                                     function confirmCompleteSubmission() {
@@ -2022,7 +2099,7 @@
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body p-3">
-                    <div id="modalRemarkSubmittedNotice" class="alert alert-warning py-2 px-3 small mb-3 d-flex align-items-center" style="display: none;">
+                    <div id="modalRemarkSubmittedNotice" class="alert alert-warning py-2 px-3 small mb-3 d-none align-items-center">
                         <em class="icon ni ni-alert-circle fs-18px me-2 text-warning"></em>
                         <div>
                             <strong>Submitted Result (Locked)</strong>
@@ -2034,6 +2111,7 @@
                     <input type="hidden" id="modalRemarkTestId" value="">
                     <input type="hidden" id="modalRemarkTestNumber" value="">
                     <input type="hidden" id="modalRemarkId" value="">
+                    <input type="hidden" id="modalRemarkFieldPrefix" value="">
 
                     <!-- Past Remark Suggestions Memory -->
                     <div class="mb-3" id="remarkSuggestionsWrapper">
@@ -2063,12 +2141,12 @@
                     </div>
                 </div>
                 <div class="modal-footer py-2 bg-light d-flex justify-content-between">
-                    <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteRemark">
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteRemark" onclick="window.deleteRemarkFromModal()">
                         <em class="icon ni ni-trash me-1"></em> Remove Remark
                     </button>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-                        <button type="button" class="btn btn-sm btn-info text-white fw-bold" id="btnApplyRemark">
+                        <button type="button" class="btn btn-sm btn-info text-white fw-bold" id="btnApplyRemark" onclick="window.saveRemarkFromModal()">
                             <em class="icon ni ni-check me-1"></em> Apply Remark
                         </button>
                     </div>
@@ -2848,49 +2926,69 @@
 
             const isResultSubmitted = {{ $isResultSubmitted ? 'true' : 'false' }};
             let currentActiveRemarkRow = null;
+            let currentActiveSectionRemarkRow = null;
 
-            // Function to recalculate sequential star notation (*, **, ***) for all rows with remarks
+            // No-op for legacy sync
+            window.syncAllRemarksFromSection = function() {};
+
+            // Recalculate sequential star notation (*, **, ***) across all rows in the results table
             window.recalculateRemarksStars = function() {
                 let count = 0;
-                document.querySelectorAll('tr').forEach(row => {
-                    const remarkInput = row.querySelector('.row-remark-text');
+                const rows = document.querySelectorAll('#testResultsBody tr');
+                rows.forEach((tr) => {
+                    const remarkInput = tr.querySelector('.row-remark-text');
                     if (!remarkInput) return;
 
-                    const remarkVal = (remarkInput.value || '').trim();
-                    const starElem = row.querySelector('.row-remark-star');
-                    const btn = row.querySelector('.btn-open-remark');
+                    const textVal = (remarkInput.value || '').trim();
+                    const actionBtn = tr.querySelector('td:last-child .btn-open-remark');
+                    const inlineBtn = tr.querySelector('.input-group .btn-open-remark');
+                    const starBadge = tr.querySelector('.row-remark-star');
 
-                    if (remarkVal !== '') {
+                    if (textVal !== '') {
                         count++;
                         const starStr = '*'.repeat(count);
-                        if (starElem) {
-                            starElem.textContent = starStr;
-                            starElem.style.display = '';
-                            starElem.setAttribute('title', 'Remark: ' + remarkVal + ' (' + starStr + ')');
+                        if (starBadge) {
+                            starBadge.textContent = starStr;
+                            starBadge.style.display = '';
+                            starBadge.setAttribute('title', 'Remark: ' + textVal + ' (' + starStr + ')');
                         }
-                        if (btn) {
-                            btn.classList.remove('btn-outline-light');
-                            btn.classList.add('btn-info', 'text-white');
-                            btn.setAttribute('title', 'Remark: ' + remarkVal + ' (' + starStr + ')');
+                        if (actionBtn) {
+                            actionBtn.classList.remove('btn-outline-info');
+                            actionBtn.classList.add('btn-info', 'text-white');
+                            const label = actionBtn.querySelector('.btn-remark-label');
+                            if (label) label.textContent = 'Remark ' + starStr;
+                            actionBtn.setAttribute('title', 'Remark: ' + textVal + ' (' + starStr + ')');
+                        }
+                        if (inlineBtn) {
+                            inlineBtn.classList.remove('btn-outline-light');
+                            inlineBtn.classList.add('btn-info', 'text-white');
+                            inlineBtn.setAttribute('title', 'Remark: ' + textVal + ' (' + starStr + ')');
                         }
                     } else {
-                        if (starElem) {
-                            starElem.textContent = '';
-                            starElem.style.display = 'none';
+                        if (starBadge) {
+                            starBadge.textContent = '';
+                            starBadge.style.display = 'none';
                         }
-                        if (btn) {
-                            btn.classList.remove('btn-info', 'text-white');
-                            btn.classList.add('btn-outline-light');
-                            btn.setAttribute('title', 'Add / View Remark');
+                        if (actionBtn) {
+                            actionBtn.classList.remove('btn-info', 'text-white');
+                            actionBtn.classList.add('btn-outline-info');
+                            const label = actionBtn.querySelector('.btn-remark-label');
+                            if (label) label.textContent = '+ Remark';
+                            actionBtn.setAttribute('title', 'Add Remark');
+                        }
+                        if (inlineBtn) {
+                            inlineBtn.classList.remove('btn-info', 'text-white');
+                            inlineBtn.classList.add('btn-outline-light');
+                            inlineBtn.setAttribute('title', 'Add / View Remark');
                         }
                     }
                 });
             };
 
-            // Run initial recalculation
+            // Run initial recalculation on load
             recalculateRemarksStars();
 
-            // Handle clicking the Remark button
+            // Handle clicking the Remark button from the results table
             $(document).on('click', '.btn-open-remark', function() {
                 const btn = $(this);
                 const row = btn.closest('tr');
@@ -2899,6 +2997,7 @@
                 const testId = btn.data('test-id') || '';
                 const testNumber = btn.data('test-number') || '';
                 const testName = btn.data('test-name') || 'Test';
+                const prefix = btn.data('field-prefix') || '';
 
                 const currentRemark = (row.find('.row-remark-text').val() || '').trim();
                 const currentRemarkId = row.find('.row-remark-id').val() || '';
@@ -2907,17 +3006,18 @@
                 $('#modalRemarkTestId').val(testId);
                 $('#modalRemarkTestNumber').val(testNumber);
                 $('#modalRemarkId').val(currentRemarkId);
+                $('#modalRemarkFieldPrefix').val(prefix);
                 $('#modalRemarkInput').val(currentRemark);
 
                 // Enforce read-only state if results are submitted
                 if (isResultSubmitted) {
-                    $('#modalRemarkSubmittedNotice').show();
+                    $('#modalRemarkSubmittedNotice').removeClass('d-none').addClass('d-flex');
                     $('#modalRemarkInput').prop('disabled', true);
                     $('#btnApplyRemark').hide();
                     $('#btnDeleteRemark').hide();
                     $('#remarkSuggestionsWrapper').hide();
                 } else {
-                    $('#modalRemarkSubmittedNotice').hide();
+                    $('#modalRemarkSubmittedNotice').addClass('d-none').removeClass('d-flex');
                     $('#modalRemarkInput').prop('disabled', false);
                     $('#btnApplyRemark').show();
                     if (currentRemark) {
@@ -2978,16 +3078,46 @@
             });
 
             // Save / Apply Remark
-            $('#btnApplyRemark').on('click', function() {
-                if (!currentActiveRemarkRow) return;
-
+            window.saveRemarkFromModal = function() {
                 const text = ($('#modalRemarkInput').val() || '').trim();
                 let remId = $('#modalRemarkId').val() || '';
                 const testId = $('#modalRemarkTestId').val();
                 const testNumber = $('#modalRemarkTestNumber').val();
+                const prefix = $('#modalRemarkFieldPrefix').val();
 
-                currentActiveRemarkRow.find('.row-remark-text').val(text);
-                currentActiveRemarkRow.find('.row-remark-id').val(remId);
+                let row = currentActiveRemarkRow;
+                if (!row || !row.length) {
+                    if (prefix) {
+                        row = $(`.btn-open-remark[data-field-prefix="${prefix}"]`).closest('tr');
+                    }
+                    if (!row || !row.length) {
+                        row = $(`tr[data-test-number="${testNumber}"]`).first();
+                    }
+                }
+
+                // Update results table row
+                if (row && row.length) {
+                    let remarkTextInput = row.find('.row-remark-text');
+                    let remarkIdInput = row.find('.row-remark-id');
+
+                    // If hidden inputs don't exist in row (safety fallback), create them
+                    let container = row.find('.input-group, .result-input-group');
+                    if (!container.length) {
+                        container = row.find('td:nth-child(3)');
+                    }
+
+                    if (!remarkTextInput.length && prefix) {
+                        container.append(`<input type="hidden" name="${prefix}[remarks]" class="row-remark-text" value="">`);
+                        remarkTextInput = row.find('.row-remark-text');
+                    }
+                    if (!remarkIdInput.length && prefix) {
+                        container.append(`<input type="hidden" name="${prefix}[remark_id]" class="row-remark-id" value="">`);
+                        remarkIdInput = row.find('.row-remark-id');
+                    }
+
+                    if (remarkTextInput.length) remarkTextInput.val(text);
+                    if (remarkIdInput.length) remarkIdInput.val(remId);
+                }
 
                 // Auto-save new custom remark to memory library if text provided
                 if (text && !remId) {
@@ -3001,24 +3131,85 @@
                             remark_text: text
                         },
                         success: function(res) {
-                            if (res.success && res.remark_id) {
-                                currentActiveRemarkRow.find('.row-remark-id').val(res.remark_id);
+                            if (res.success && res.remark_id && row && row.length) {
+                                row.find('.row-remark-id').val(res.remark_id);
                             }
                         }
                     });
                 }
 
                 recalculateRemarksStars();
+
+                const modalEl = document.getElementById('testRemarkModal');
+                if (modalEl) {
+                    const modalInst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                    modalInst.hide();
+                }
                 $('#testRemarkModal').modal('hide');
-            });
+
+                const Toast = Swal.mixin({
+                    toast: true,
+                    position: 'top-end',
+                    showConfirmButton: false,
+                    timer: 1500,
+                    timerProgressBar: true
+                });
+                Toast.fire({
+                    icon: 'success',
+                    title: text ? 'Remark attached to test' : 'Remark removed'
+                });
+            };
 
             // Remove Remark
-            $('#btnDeleteRemark').on('click', function() {
-                if (!currentActiveRemarkRow) return;
-                currentActiveRemarkRow.find('.row-remark-text').val('');
-                currentActiveRemarkRow.find('.row-remark-id').val('');
+            window.deleteRemarkFromModal = function() {
+                const prefix = $('#modalRemarkFieldPrefix').val();
+                const testNumber = $('#modalRemarkTestNumber').val();
+
+                let row = currentActiveRemarkRow;
+                if (!row || !row.length) {
+                    if (prefix) {
+                        row = $(`.btn-open-remark[data-field-prefix="${prefix}"]`).closest('tr');
+                    }
+                    if (!row || !row.length) {
+                        row = $(`tr[data-test-number="${testNumber}"]`).first();
+                    }
+                }
+
+                if (row && row.length) {
+                    row.find('.row-remark-text').val('');
+                    row.find('.row-remark-id').val('');
+                }
+
                 recalculateRemarksStars();
+
+                const modalEl = document.getElementById('testRemarkModal');
+                if (modalEl) {
+                    const modalInst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                    modalInst.hide();
+                }
                 $('#testRemarkModal').modal('hide');
+
+                const Toast = Swal.mixin({
+                    toast: true,
+                    position: 'top-end',
+                    showConfirmButton: false,
+                    timer: 1500,
+                    timerProgressBar: true
+                });
+                Toast.fire({
+                    icon: 'info',
+                    title: 'Remark removed'
+                });
+            };
+
+            $(document).on('click', '#btnApplyRemark', function(e) {
+                e.preventDefault();
+                window.saveRemarkFromModal();
+            });
+
+            $(document).on('click', '#btnDeleteRemark', function(e) {
+                e.preventDefault();
+                window.deleteRemarkFromModal();
             });
 
             // Initialize used tests from existing results
@@ -3490,8 +3681,8 @@
                                 placeholder="Unit">
                         </div>
                     </td>
-                    <td class="text-center align-middle" style="width: 140px;">
-                        <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-nowrap">
+                    <td class="text-center align-middle" style="min-width: 160px;">
+                        <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-wrap">
                             <button type="button"
                                 class="btn btn-outline-danger btn-xs py-1 px-2 remove-test-row"
                                 data-type="primary"
@@ -3520,6 +3711,15 @@
                                 title="Add Custom Field">
                                 <em class="icon ni ni-plus"></em> Custom
                             </button>
+                            <button type="button"
+                                class="btn btn-outline-info btn-xs py-1 px-2 fw-semibold btn-open-remark text-nowrap"
+                                data-test-id="${testId}"
+                                data-test-number="${testNumber}"
+                                data-test-name="${primaryTestName}"
+                                data-field-prefix="results[${testNumber}][primary_tests][${primaryTestId}]"
+                                title="Add Remark">
+                                <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">+ Remark</span>
+                            </button>
                         </div>
                     </td>
                 </tr>
@@ -3544,6 +3744,7 @@
 
                 // Add event listeners for the new buttons
                 addRowEventListeners(rowId);
+                recalculateRemarksStars();
             }
 
             // Handle Secondary Test Modal
@@ -3721,8 +3922,8 @@
                                 placeholder="Unit">
                         </div>
                     </td>
-                    <td class="text-center align-middle" style="width: 140px;">
-                        <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-nowrap">
+                    <td class="text-center align-middle" style="min-width: 160px;">
+                        <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-wrap">
                             <button type="button"
                                 class="btn btn-outline-danger btn-xs py-1 px-2 remove-test-row"
                                 data-type="secondary"
@@ -3742,6 +3943,15 @@
                                 title="Add Custom Field">
                                 <em class="icon ni ni-plus"></em> Custom
                             </button>
+                            <button type="button"
+                                class="btn btn-outline-info btn-xs py-1 px-2 fw-semibold btn-open-remark text-nowrap"
+                                data-test-id="${currentTestId}"
+                                data-test-number="${testNumber}"
+                                data-test-name="${secondaryTest.m17_name}"
+                                data-field-prefix="results[${testNumber}][primary_tests][${primaryTestId}][secondary_tests][${secondaryTestId}]"
+                                title="Add Remark">
+                                <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">+ Remark</span>
+                            </button>
                         </div>
                     </td>
                 </tr>
@@ -3759,6 +3969,7 @@
 
                 // Add event listeners
                 addRowEventListeners(secondaryRowId);
+                recalculateRemarksStars();
             }
 
             // Custom Fields Functionality
