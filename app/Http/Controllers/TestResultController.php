@@ -277,6 +277,11 @@ class TestResultController extends Controller
 
     public function templateTestResult(Request $request, $id)
     {
+        // If an Analyst accesses this route, redirect them to the Analyst manuscript result entry view
+        if (Session::get('role') === 'Analyst') {
+            return redirect()->route('manuscript_template', $id);
+        }
+
         ini_set('memory_limit', '512M');
         $route = '';
         // Get tests based on role
@@ -453,6 +458,11 @@ class TestResultController extends Controller
     }
     public function templateManuscript(Request $request, $id)
     {
+        // If a DEO accesses this route, redirect them to the DEO result entry view
+        if (Session::get('role') === 'DEO') {
+            return redirect()->route('template_manuscript', $id);
+        }
+
         // Get manuscripts based on role
         if (Session::get('role') === 'Manager') {
             $manuscripts = SampleTest::with([
@@ -604,9 +614,28 @@ class TestResultController extends Controller
             }
 
             if (empty($uploadedFiles)) {
+                $maxUpload = ini_get('upload_max_filesize') ?: '64M';
+                $maxPost = ini_get('post_max_size') ?: '64M';
+                $errorMessage = 'No file was received. Please select at least one document or photo to upload.';
+
+                $rawFiles = $_FILES['result_file'] ?? ($_FILES['result_files'] ?? null);
+                $errorCode = null;
+                if ($rawFiles && isset($rawFiles['error'])) {
+                    $errorCode = is_array($rawFiles['error']) ? ($rawFiles['error'][0] ?? null) : $rawFiles['error'];
+                }
+
+                $contentLength = (int) ($request->server('CONTENT_LENGTH') ?? 0);
+                if ($errorCode === UPLOAD_ERR_INI_SIZE || $errorCode === UPLOAD_ERR_FORM_SIZE) {
+                    $errorMessage = "The uploaded file exceeds the server upload limit ({$maxUpload}). Please compress the file or contact administrator.";
+                } elseif ($contentLength > 0 && empty($_POST) && empty($_FILES)) {
+                    $errorMessage = "The total upload payload exceeds post_max_size ({$maxPost}). Please compress the file before uploading.";
+                } elseif ($errorCode === UPLOAD_ERR_PARTIAL) {
+                    $errorMessage = 'The file was only partially uploaded. Please check your connection and try again.';
+                }
+
                 Session::flash('swal_icon', 'error');
                 Session::flash('swal_title', 'Upload Failed');
-                Session::flash('swal_message', 'No file was received. Please select at least one document or photo to upload.');
+                Session::flash('swal_message', $errorMessage);
                 return back();
             }
 
@@ -811,6 +840,10 @@ class TestResultController extends Controller
             Session::flash('swal_icon', 'success');
             Session::flash('swal_title', 'Uploaded Successfully');
             Session::flash('swal_message', "Manuscript sheet(s) for {$targetAnalystName} uploaded and attached to all allotted tests{$pageMsg}.");
+
+            if ($request->filled('redirect_to_result')) {
+                return redirect()->route('template_manuscript', $registration->tr04_sample_registration_id);
+            }
 
             return back();
         } catch (\Exception $e) {
@@ -1268,8 +1301,14 @@ class TestResultController extends Controller
 
         $validator = Validator::make($request->all(), $rules, $messages);
 
-        // Intelligent validation supporting Case 1 (Parent only), Case 2 (Primary only), Case 3 (Parent + Primary), and Custom Fields
-        if (!$isDraft && !empty($request->results)) {
+        // Flexible validation supporting:
+        // - Direct parent result only (with or without primary/secondary tests)
+        // - Primary test results only (with or without secondary tests)
+        // - Secondary test results under primary tests
+        // - Custom fields at parent, primary, or secondary levels
+        // - Manuscript or calculation test data
+        // - Any composition / combination of the above
+        if (!$isDraft) {
             $validator->after(function ($v) use ($request) {
                 // Recursive helper to check if any custom field has a non-empty value
                 $checkCustomFieldValues = function ($array) use (&$checkCustomFieldValues) {
@@ -1287,17 +1326,63 @@ class TestResultController extends Controller
                     return false;
                 };
 
-                foreach ($request->results as $testNumber => $resultData) {
-                    $hasMainResult = isset($resultData['test']['result']) && trim(strip_tags((string)$resultData['test']['result'])) !== '';
-                    $hasPrimaryResult = false;
+                // Collect all test numbers being submitted across results, custom_fields, manuscript_data, test_data
+                $allSubmittingTestNumbers = collect();
 
-                    if (!empty($resultData['primary_tests'])) {
+                if (!empty($request->results) && is_array($request->results)) {
+                    $allSubmittingTestNumbers = $allSubmittingTestNumbers->merge(array_keys($request->results));
+                }
+
+                if (!empty($request->custom_fields) && is_array($request->custom_fields)) {
+                    $allSubmittingTestNumbers = $allSubmittingTestNumbers->merge(array_keys($request->custom_fields));
+                }
+
+                if (!empty($request->manuscript_data) && is_array($request->manuscript_data)) {
+                    $allSubmittingTestNumbers = $allSubmittingTestNumbers->merge(array_keys($request->manuscript_data));
+                }
+
+                if (!empty($request->test_data) && is_array($request->test_data)) {
+                    foreach ($request->test_data as $td) {
+                        if (isset($td['test_id'])) {
+                            $allSubmittingTestNumbers->push($td['test_id']);
+                        }
+                    }
+                }
+
+                // Scope to only test numbers that genuinely belong to this sample registration
+                $registration = SampleRegistration::where('tr04_reference_id', $request->registration_id)->first();
+                if ($registration) {
+                    $validTestNumbers = SampleTest::where('tr04_sample_registration_id', $registration->tr04_sample_registration_id)
+                        ->pluck('m12_test_number')
+                        ->map(fn($n) => (string)$n)
+                        ->toArray();
+                    $allSubmittingTestNumbers = $allSubmittingTestNumbers->filter(function ($num) use ($validTestNumbers) {
+                        return in_array((string)$num, $validTestNumbers);
+                    });
+                }
+
+                $allSubmittingTestNumbers = $allSubmittingTestNumbers->unique()->values();
+
+                if ($allSubmittingTestNumbers->isEmpty()) {
+                    $v->errors()->add('results', 'No test results submitted.');
+                    return;
+                }
+
+                foreach ($allSubmittingTestNumbers as $testNumber) {
+                    $resultData = $request->results[$testNumber] ?? null;
+
+                    // 1. Direct parent result check
+                    $hasMainResult = isset($resultData['test']['result']) && trim(strip_tags((string)$resultData['test']['result'])) !== '';
+
+                    // 2. Primary / Secondary tests result check
+                    $hasPrimaryResult = false;
+                    if (!empty($resultData['primary_tests']) && is_array($resultData['primary_tests'])) {
                         foreach ($resultData['primary_tests'] as $pData) {
                             if (isset($pData['result']) && trim(strip_tags((string)$pData['result'])) !== '') {
                                 $hasPrimaryResult = true;
                                 break;
                             }
-                            if (!empty($pData['secondary_tests'])) {
+                            if (!empty($pData['secondary_tests']) && is_array($pData['secondary_tests'])) {
                                 foreach ($pData['secondary_tests'] as $sData) {
                                     if (isset($sData['result']) && trim(strip_tags((string)$sData['result'])) !== '') {
                                         $hasPrimaryResult = true;
@@ -1308,7 +1393,7 @@ class TestResultController extends Controller
                         }
                     }
 
-                    // Check custom fields under request->custom_fields or results->custom_fields
+                    // 3. Custom fields check (at parent, primary, or secondary levels)
                     $hasCustomFieldResult = false;
                     if (!empty($request->custom_fields[$testNumber])) {
                         $hasCustomFieldResult = $checkCustomFieldValues($request->custom_fields[$testNumber]);
@@ -1316,9 +1401,73 @@ class TestResultController extends Controller
                     if (!$hasCustomFieldResult && !empty($resultData['custom_fields'])) {
                         $hasCustomFieldResult = $checkCustomFieldValues($resultData['custom_fields']);
                     }
+                    if (!$hasCustomFieldResult && !empty($resultData['primary_tests']) && is_array($resultData['primary_tests'])) {
+                        foreach ($resultData['primary_tests'] as $pData) {
+                            if (!empty($pData['custom_fields']) && $checkCustomFieldValues($pData['custom_fields'])) {
+                                $hasCustomFieldResult = true;
+                                break;
+                            }
+                            if (!empty($pData['secondary_tests']) && is_array($pData['secondary_tests'])) {
+                                foreach ($pData['secondary_tests'] as $sData) {
+                                    if (!empty($sData['custom_fields']) && $checkCustomFieldValues($sData['custom_fields'])) {
+                                        $hasCustomFieldResult = true;
+                                        break 2;
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-                    if (!$hasMainResult && !$hasPrimaryResult && !$hasCustomFieldResult) {
-                        $v->errors()->add("results.{$testNumber}.test.result", "Test #{$testNumber} requires either a parent result, primary/secondary test results, or custom field values.");
+                    // 4. Manuscript or calculation test data check
+                    $hasManuscriptResult = false;
+                    if (!empty($request->manuscript_data[$testNumber]) && is_array($request->manuscript_data[$testNumber])) {
+                        foreach ($request->manuscript_data[$testNumber] as $mItem) {
+                            if (isset($mItem['result']) && trim(strip_tags((string)$mItem['result'])) !== '') {
+                                $hasManuscriptResult = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!$hasManuscriptResult && !empty($request->test_data) && is_array($request->test_data)) {
+                        foreach ($request->test_data as $tItem) {
+                            if (isset($tItem['test_id']) && $tItem['test_id'] == $testNumber && isset($tItem['result']) && trim(strip_tags((string)$tItem['result'])) !== '') {
+                                $hasManuscriptResult = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    // If test has completely NO results across any form/level:
+                    if (!$hasMainResult && !$hasPrimaryResult && !$hasCustomFieldResult && !$hasManuscriptResult) {
+                        $testRecord = Test::where('m12_test_number', $testNumber)->first();
+                        $testName = $testRecord?->m12_name ? " ({$testRecord->m12_name})" : '';
+                        $v->errors()->add("results.{$testNumber}.test.result", "Test #{$testNumber}{$testName} requires a result. Please enter a direct result, sub-test results, or custom field values.");
+                    }
+
+                    // If primary tests were added without main result, ensure the added sub-rows are not left blank
+                    if (!$hasMainResult && !empty($resultData['primary_tests']) && is_array($resultData['primary_tests'])) {
+                        foreach ($resultData['primary_tests'] as $pId => $pData) {
+                            $pHasVal = isset($pData['result']) && trim(strip_tags((string)$pData['result'])) !== '';
+                            $pHasCustom = !empty($pData['custom_fields']) && $checkCustomFieldValues($pData['custom_fields']);
+                            $hasSecRows = !empty($pData['secondary_tests']) && is_array($pData['secondary_tests']);
+                            $secHasVal = false;
+                            if ($hasSecRows) {
+                                foreach ($pData['secondary_tests'] as $sId => $sData) {
+                                    $sHasVal = isset($sData['result']) && trim(strip_tags((string)$sData['result'])) !== '';
+                                    $sHasCustom = !empty($sData['custom_fields']) && $checkCustomFieldValues($sData['custom_fields']);
+                                    if ($sHasVal || $sHasCustom) {
+                                        $secHasVal = true;
+                                    } else {
+                                        $sName = $sData['secondary_test_name'] ?? 'Secondary Test';
+                                        $v->errors()->add("results.{$testNumber}.primary_tests.{$pId}.secondary_tests.{$sId}.result", "{$sName} (under Test #{$testNumber}) requires a result value.");
+                                    }
+                                }
+                            }
+                            if (!$hasSecRows && !$pHasVal && !$pHasCustom) {
+                                $pName = $pData['primary_test_name'] ?? 'Primary Test';
+                                $v->errors()->add("results.{$testNumber}.primary_tests.{$pId}.result", "{$pName} (under Test #{$testNumber}) requires a result value.");
+                            }
+                        }
                     }
                 }
             });
@@ -1363,15 +1512,13 @@ class TestResultController extends Controller
                         $updatePayload['tr05_standard_qualifier'] = !empty(trim((string)$sampleTestData['standard_qualifier'])) ? trim((string)$sampleTestData['standard_qualifier']) : null;
                     }
 
-                    if (!empty($updatePayload)) {
-                        $updated = SampleTest::where('tr05_sample_test_id', $sampleTestId)
+                    if (!empty($updatePayload) && $regId) {
+                        SampleTest::where('tr04_sample_registration_id', $regId)
+                            ->where(function ($q) use ($sampleTestId) {
+                                $q->where('tr05_sample_test_id', $sampleTestId)
+                                  ->orWhere('m12_test_id', $sampleTestId);
+                            })
                             ->update($updatePayload);
-
-                        if (!$updated && $regId) {
-                            SampleTest::where('m12_test_id', $sampleTestId)
-                                ->where('tr04_sample_registration_id', $regId)
-                                ->update($updatePayload);
-                        }
                     }
                 }
             }
@@ -1480,7 +1627,9 @@ class TestResultController extends Controller
                         $cleanResult = trim(strip_tags((string)($testResult['result'] ?? '')));
                         $hasExistingId = !empty($testResult['result_id']);
 
-                        if ($cleanResult !== '' || $hasExistingId) {
+                        $hasRemark = !empty(trim((string)($testResult['remarks'] ?? '')));
+
+                        if ($cleanResult !== '' || $hasExistingId || $hasRemark) {
                             Log::info("Found Main Test Result for $testNumber");
                             $manuscriptContent = $request->test_calculation[$testNumber] ?? null;
                             $this->saveTestResult([
@@ -1506,8 +1655,10 @@ class TestResultController extends Controller
                             $cleanPrimary = trim(strip_tags((string)($primaryData['result'] ?? '')));
                             $hasExistingPrimaryId = !empty($primaryData['result_id']);
 
+                            $hasPrimaryRemark = !empty(trim((string)($primaryData['remarks'] ?? '')));
+
                             // Primary test without secondary tests (Direct result)
-                            if ($cleanPrimary !== '' || $hasExistingPrimaryId) {
+                            if ($cleanPrimary !== '' || $hasExistingPrimaryId || $hasPrimaryRemark) {
                                 Log::info("Saving Direct Result for Primary Test $primaryTestId");
                                 // Sub-manuscripts use the main test calculation if not specified specifically
                                 $manuscriptContent = $request->test_calculation[$testNumber]['primary_' . $primaryTestId]
@@ -1536,7 +1687,9 @@ class TestResultController extends Controller
                                     $cleanSec = trim(strip_tags((string)($secondaryData['result'] ?? '')));
                                     $hasExistingSecId = !empty($secondaryData['result_id']);
 
-                                    if ($cleanSec !== '' || $hasExistingSecId) {
+                                    $hasSecRemark = !empty(trim((string)($secondaryData['remarks'] ?? '')));
+
+                                    if ($cleanSec !== '' || $hasExistingSecId || $hasSecRemark) {
                                         $manuscriptContent = $request->test_calculation[$testNumber]['primary_' . $primaryTestId]['secondary_' . $secondaryTestId]
                                             ?? ($request->test_calculation[$testNumber] ?? null);
 
@@ -2869,6 +3022,31 @@ class TestResultController extends Controller
                 $pdf->save($fullPath);
                 $report->update(['tr09_report_file_path' => $pdfPath]);
                 Log::info("PDF saved and report updated with file path: {$pdfPath}");
+
+                // Automatic Outbound NOC Push to Indian Customs SWIFT (API 2.13)
+                if ($sample->tr04_sample_source === 'CUSTOMS_SWIFT' && !empty($sample->tr04_be_no)) {
+                    try {
+                        $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'http://127.0.0.1:8000'));
+                        $pdfBase64 = file_exists($fullPath) ? base64_encode(file_get_contents($fullPath)) : '';
+
+                        \Illuminate\Support\Facades\Http::timeout(5)->post("{$microserviceUrl}/api/v1/internal/rlo/release-noc", [
+                            'boe_no'             => $sample->tr04_be_no,
+                            'site_id'            => $sample->tr04_site_id ?? 'INMAA1',
+                            'noc_status'         => 'NOC',
+                            'report_file_base64' => $pdfBase64,
+                            'report_reference'   => $sample->tr04_reference_id,
+                        ]);
+
+                        $sample->update([
+                            'tr04_swift_status'      => 'RELEASED_NOC',
+                            'tr04_swift_noc_type'    => 'NOC',
+                            'tr04_swift_released_at' => now(),
+                        ]);
+                        Log::info("Outbound SWIFT NOC Push dispatched successfully for BE #{$sample->tr04_be_no}");
+                    } catch (\Throwable $swiftEx) {
+                        Log::warning("SWIFT NOC push notification skipped or failed: " . $swiftEx->getMessage());
+                    }
+                }
             } catch (\Exception $e) {
                 Log::error("PDF generation failed: " . $e->getMessage());
             }

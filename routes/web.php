@@ -25,6 +25,12 @@ use App\Http\Controllers\AdminProfileController;
 use App\Http\Controllers\CustodyController;
 use App\Http\Controllers\ContractReviewController;
 use App\Http\Controllers\SampleTrackingController;
+use App\Http\Controllers\CustomsInwardController;
+use App\Http\Controllers\EquipmentController;
+use App\Http\Controllers\CalibrationController;
+use App\Http\Controllers\ChemicalController;
+use App\Http\Controllers\ChemicalInventoryController;
+use App\Http\Controllers\SolutionController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
 
@@ -191,6 +197,14 @@ Route::middleware(['access_control'])->group(function () {
 
     // Blank Registration
     Route::match(['get', 'post'], 'blank-registration', [RegistrationController::class, 'blankRegistration'])->name('blank_registration');
+
+    // Customs SWIFT Inward & Dual-Bucket Test Mapping
+    Route::get('customs/inward', [CustomsInwardController::class, 'index'])->name('customs.inward');
+    Route::post('customs/search', [CustomsInwardController::class, 'searchBeOrArn'])->name('customs.search');
+    Route::get('customs/search-tests', [CustomsInwardController::class, 'searchLimsTests'])->name('customs.search_tests');
+    Route::post('customs/register', [CustomsInwardController::class, 'registerSample'])->name('customs.register');
+    Route::post('customs/raise-query', [CustomsInwardController::class, 'raiseSwiftQuery'])->name('customs.query');
+    Route::get('customs/queue', [CustomsInwardController::class, 'customsQueue'])->name('customs.queue');
 
     // ISO/IEC 17025 Clause 7.1 Contract Review Routes (Lab In-Charge / Technical Manager)
     Route::get('contract-reviews', [ContractReviewController::class, 'index'])->name('view_contract_reviews');
@@ -467,3 +481,38 @@ Route::get('/forgot-password', [PasswordResetController::class, 'showForgotPassw
 Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->name('password.email');
 Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
 Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
+
+// ==============================================================
+// Laboratory Resources & Compliance Management Module (Phase 1)
+// ==============================================================
+Route::prefix('equipment')->name('equipment.')->group(function () {
+    Route::get('/', [EquipmentController::class, 'index'])->name('index');
+    Route::post('/store', [EquipmentController::class, 'store'])->name('store');
+    Route::get('/{id}', [EquipmentController::class, 'show'])->name('show');
+    Route::post('/{id}/update', [EquipmentController::class, 'update'])->name('update');
+});
+
+Route::prefix('calibration')->name('calibration.')->group(function () {
+    Route::get('/', [CalibrationController::class, 'index'])->name('index');
+    Route::post('/store', [CalibrationController::class, 'store'])->name('store');
+    Route::post('/{id}/review', [CalibrationController::class, 'review'])->name('review');
+});
+
+Route::prefix('chemicals')->name('chemicals.')->group(function () {
+    Route::get('/', [ChemicalController::class, 'index'])->name('index');
+    Route::post('/store', [ChemicalController::class, 'store'])->name('store');
+    Route::post('/{id}/update', [ChemicalController::class, 'update'])->name('update');
+});
+
+Route::prefix('chemical-inventory')->name('chemical-inventory.')->group(function () {
+    Route::get('/', [ChemicalInventoryController::class, 'index'])->name('index');
+    Route::post('/receipt/store', [ChemicalInventoryController::class, 'storeReceipt'])->name('receipt.store');
+    Route::post('/issue/store', [ChemicalInventoryController::class, 'storeIssue'])->name('issue.store');
+});
+
+Route::get('/chemical-transactions', [ChemicalInventoryController::class, 'transactions'])->name('chemical-transactions.index');
+
+Route::prefix('solutions')->name('solutions.')->group(function () {
+    Route::get('/', [SolutionController::class, 'index'])->name('index');
+    Route::post('/store', [SolutionController::class, 'store'])->name('store');
+});

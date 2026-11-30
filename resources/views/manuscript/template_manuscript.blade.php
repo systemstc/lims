@@ -221,8 +221,16 @@
                                         </div>
                                     </div>
 
+                                    @php
+                                        $cleanTestRemark = function ($rawRemark) {
+                                            if (empty($rawRemark)) return '';
+                                            $clean = preg_replace('/^\*+\s*/', '', (string)$rawRemark);
+                                            return trim($clean);
+                                        };
+                                    @endphp
+
                                     @foreach ($manuscripts as $key => $manuscript)
-                                        <div class="nk-block nk-block-lg card border-0 shadow-sm mb-4 test-card"
+                                        <div class="nk-block nk-block-lg card {{ $errors->has('results.' . ($manuscript->test?->m12_test_number ?? '') . '.*') ? 'border border-danger' : 'border-0' }} shadow-sm mb-4 test-card"
                                             data-main-sr="{{ $key + 1 }}">
                                             <div class="card-header bg-light border-bottom">
                                                 <h5 class="title nk-block-title mb-0">
@@ -238,12 +246,12 @@
                                                         @endif
                                                     </span>
                                                     @if(!empty($manuscript->test->standardsList) && count($manuscript->test->standardsList) > 0)
-                                                        <a href="#" class="choose-standard ms-2 text-decoration-none" data-manuscript-id="{{ $manuscript->m12_test_id }}" data-test-id="{{ $manuscript->test->m12_test_id }}">
+                                                        <a href="#" class="choose-standard ms-2 text-decoration-none" data-manuscript-id="{{ $manuscript->tr05_sample_test_id }}" data-test-id="{{ $manuscript->test->m12_test_id }}">
                                                             <small><em class="icon ni ni-edit"></em> <span class="standard-label">{{ optional($manuscript->standard)->m15_method ?? 'Choose standard' }}</span></small>
                                                         </a>
                                                     @endif
                                                 </h5>
-                                                <input type="hidden" name="sample_tests[{{ $manuscript->m12_test_id }}][standard_id]" value="{{ old('sample_tests.' . $manuscript->m12_test_id . '.standard_id', optional($manuscript->standard)->m15_standard_id ?? '') }}">
+                                                <input type="hidden" name="sample_tests[{{ $manuscript->tr05_sample_test_id }}][standard_id]" value="{{ old('sample_tests.' . $manuscript->tr05_sample_test_id . '.standard_id', optional($manuscript->standard)->m15_standard_id ?? '') }}">
                                                 <small class="text-muted d-block mt-1">Write your manuscript part and
                                                     calculation below:</small>
                                             </div>
@@ -293,8 +301,11 @@
                                                         @endphp
 
                                                         @if ($primaryTests->isEmpty())
+                                                            @php
+                                                                $mainRemarkVal = old('results.' . $test->m12_test_number . '.test.remarks', $cleanTestRemark($existingMainTestResult->tr07_remarks ?? ($existingMainTestResult?->remarkRecord?->m24_remark_text ?? (\App\Models\TestRemark::find($existingMainTestResult->m24_remark_id ?? 0)?->m24_remark_text ?? ''))));
+                                                            @endphp
                                                             <!-- Main Test Row without primary tests -->
-                                                            <tr class="test-main-row"
+                                                            <tr class="test-main-row {{ $errors->has('results.' . $test->m12_test_number . '.*') ? 'table-danger' : '' }}"
                                                                 data-test-id="{{ $test->m12_test_id }}"
                                                                 data-test-number="{{ $test->m12_test_number }}">
                                                                 <td>1</td>
@@ -309,19 +320,30 @@
                                                                             name="results[{{ $test->m12_test_number }}][test][result]"
                                                                             class="wysiwyg-hidden-val"
                                                                             value="{{ old('results.' . $test->m12_test_number . '.test.result', $existingMainTestResult->tr07_result ?? '') }}">
+                                                                        <input type="hidden"
+                                                                            name="results[{{ $test->m12_test_number }}][test][remarks]"
+                                                                            class="row-remark-text"
+                                                                            value="{{ $mainRemarkVal }}">
+                                                                        <input type="hidden"
+                                                                            name="results[{{ $test->m12_test_number }}][test][remark_id]"
+                                                                            class="row-remark-id"
+                                                                            value="{{ old('results.' . $test->m12_test_number . '.test.remark_id', $existingMainTestResult->m24_remark_id ?? '') }}">
                                                                         <div class="form-control form-control-sm bg-light wysiwyg-editor-input @error('results.' . $test->m12_test_number . '.test.result') is-invalid @enderror"
                                                                             contenteditable="true"
                                                                             data-placeholder="Enter result value">{!! old('results.' . $test->m12_test_number . '.test.result', $existingMainTestResult->tr07_result ?? '') !!}</div>
+                                                                        <span class="input-group-text bg-white text-danger fw-bold row-remark-star px-1" style="{{ empty($mainRemarkVal) ? 'display:none;' : '' }} font-size:13px; cursor:pointer;" title="Remark attached">*</span>
                                                                         <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="superscript" title="Superscript (Ctrl + .)"><span style="font-weight:bold; font-size:11px;">x<sup>2</sup></span></button>
                                                                         <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
                                                                         <button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
-                                                                        <button type="button"
-                                                                            class="btn btn-outline-light btn-sm open-raw-entry"
-                                                                            data-target-name="results[{{ $test->m12_test_number }}][test][result]"
-                                                                            data-label="{{ $test->m12_name ?? 'Final Result' }}"
-                                                                            title="Formula / Raw Entry">
-                                                                            <em class="icon ni ni-calc"></em>
-                                                                        </button>
+                                                                        @if ($test->m23_formula_id)
+                                                                            <button type="button"
+                                                                                class="btn btn-outline-light btn-sm open-raw-entry"
+                                                                                data-target-name="results[{{ $test->m12_test_number }}][test][result]"
+                                                                                data-label="{{ $test->m12_name ?? 'Final Result' }}"
+                                                                                title="Formula / Raw Entry">
+                                                                                <em class="icon ni ni-calc"></em>
+                                                                            </button>
+                                                                        @endif
                                                                         <input type="text"
                                                                             class="form-control form-control-sm bg-light"
                                                                             style="max-width: 80px;"
@@ -339,13 +361,24 @@
                                                                     @enderror
                                                                 </td>
                                                                 <td>
-                                                                    <button type="button"
-                                                                        class="btn btn-outline-warning btn-sm add-custom-field"
-                                                                        data-test-id="{{ $test->m12_test_id }}"
-                                                                        data-test-number="{{ $test->m12_test_number }}"
-                                                                        data-type="test">
-                                                                        <em class="icon ni ni-plus"></em> C
-                                                                    </button>
+                                                                    <div class="d-inline-flex gap-1 align-items-center">
+                                                                        <button type="button"
+                                                                            class="btn btn-outline-warning btn-sm add-custom-field"
+                                                                            data-test-id="{{ $test->m12_test_id }}"
+                                                                            data-test-number="{{ $test->m12_test_number }}"
+                                                                            data-type="test">
+                                                                            <em class="icon ni ni-plus"></em> C
+                                                                        </button>
+                                                                        <button type="button"
+                                                                            class="btn btn-sm {{ !empty($mainRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} btn-open-remark text-nowrap"
+                                                                            data-test-id="{{ $test->m12_test_id }}"
+                                                                            data-test-number="{{ $test->m12_test_number }}"
+                                                                            data-test-name="{{ $test->m12_name }}"
+                                                                            data-field-prefix="results[{{ $test->m12_test_number }}][test]"
+                                                                            title="{{ !empty($mainRemarkVal) ? 'Remark: ' . $mainRemarkVal : 'Add Remark' }}">
+                                                                            <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($mainRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
+                                                                        </button>
+                                                                    </div>
                                                                 </td>
                                                             </tr>
 
@@ -394,9 +427,10 @@
                                                             @php
                                                                 $existingParentVal = old('results.' . $test->m12_test_number . '.test.result', $existingMainTestResult->tr07_result ?? '');
                                                                 $hasMainVal = !empty(trim(strip_tags((string)$existingParentVal)));
+                                                                $mainRemarkVal = old('results.' . $test->m12_test_number . '.test.remarks', $cleanTestRemark($existingMainTestResult->tr07_remarks ?? ($existingMainTestResult?->remarkRecord?->m24_remark_text ?? (\App\Models\TestRemark::find($existingMainTestResult->m24_remark_id ?? 0)?->m24_remark_text ?? ''))));
                                                             @endphp
                                                             <!-- Main Row (Always visible, contains add buttons and optional direct result) -->
-                                                            <tr class="test-main-row"
+                                                            <tr class="test-main-row {{ $errors->has('results.' . $test->m12_test_number . '.*') ? 'table-danger' : '' }}"
                                                                 data-test-id="{{ $test->m12_test_id }}"
                                                                 data-test-number="{{ $test->m12_test_number }}">
                                                                 <td class="fw-bold align-middle">1</td>
@@ -411,12 +445,12 @@
                                                                                 class="btn btn-xs btn-outline-info btn-toggle-parent-manuscript" 
                                                                                 data-target="{{ $test->m12_test_number }}"
                                                                                 id="btn-toggle-parent-{{ $test->m12_test_number }}"
-                                                                                style="{{ $hasMainVal ? 'display:none;' : '' }}">
+                                                                                style="{{ ($hasMainVal || $errors->has('results.' . $test->m12_test_number . '.test.result')) ? 'display:none;' : '' }}">
                                                                                 <em class="icon ni ni-edit me-1"></em>Direct Result
                                                                             </button>
                                                                         </div>
 
-                                                                        <div id="parent-manuscript-input-{{ $test->m12_test_number }}" style="{{ $hasMainVal ? '' : 'display:none;' }}">
+                                                                        <div id="parent-manuscript-input-{{ $test->m12_test_number }}" style="{{ ($hasMainVal || $errors->has('results.' . $test->m12_test_number . '.test.result')) ? '' : 'display:none;' }}">
                                                                             <div class="d-flex align-items-center justify-content-between mb-1">
                                                                                 <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1 btn-hide-parent-manuscript" data-target="{{ $test->m12_test_number }}">
                                                                                     <em class="icon ni ni-cross"></em> Hide
@@ -430,9 +464,18 @@
                                                                                     name="results[{{ $test->m12_test_number }}][test][result]"
                                                                                     class="wysiwyg-hidden-val"
                                                                                     value="{{ $existingParentVal }}">
+                                                                                <input type="hidden"
+                                                                                    name="results[{{ $test->m12_test_number }}][test][remarks]"
+                                                                                    class="row-remark-text"
+                                                                                    value="{{ $mainRemarkVal }}">
+                                                                                <input type="hidden"
+                                                                                    name="results[{{ $test->m12_test_number }}][test][remark_id]"
+                                                                                    class="row-remark-id"
+                                                                                    value="{{ old('results.' . $test->m12_test_number . '.test.remark_id', $existingMainTestResult->m24_remark_id ?? '') }}">
                                                                                 <div class="form-control form-control-sm bg-light wysiwyg-editor-input @error('results.' . $test->m12_test_number . '.test.result') is-invalid @enderror"
                                                                                     contenteditable="true"
                                                                                     data-placeholder="Enter parent result value">{!! $existingParentVal !!}</div>
+                                                                                <span class="input-group-text bg-white text-danger fw-bold row-remark-star px-1" style="{{ empty($mainRemarkVal) ? 'display:none;' : '' }} font-size:13px; cursor:pointer;" title="Remark attached">*</span>
                                                                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="superscript" title="Superscript (Ctrl + .)"><span style="font-weight:bold; font-size:11px;">x<sup>2</sup></span></button>
                                                                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
                                                                                 <button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
@@ -462,22 +505,31 @@
                                                                     </div>
                                                                 </td>
                                                                 <td>
-                                                                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                                                <button type="button"
-                                                                                    class="btn btn-outline-primary btn-sm add-primary-test"
-                                                                                    data-test-id="{{ $test->m12_test_id }}"
-                                                                                    data-test-number="{{ $test->m12_test_number }}"
-                                                                                    data-primary-tests="{{ $primaryTests->toJson() }}">
-                                                                                    <em class="icon ni ni-plus"></em>Primary
-                                                                                </button>
-                                                                                <button type="button"
-                                                                                    class="btn btn-outline-warning btn-sm add-custom-field"
-                                                                                    data-test-id="{{ $test->m12_test_id }}"
-                                                                                    data-test-number="{{ $test->m12_test_number }}"
-                                                                                    data-type="test">
-                                                                                    <em class="icon ni ni-plus"></em>Custom
-                                                                                </button>
-                                                                        </div>
+                                                                    <div class="d-flex align-items-center gap-1 flex-wrap">
+                                                                        <button type="button"
+                                                                            class="btn btn-outline-primary btn-sm add-primary-test"
+                                                                            data-test-id="{{ $test->m12_test_id }}"
+                                                                            data-test-number="{{ $test->m12_test_number }}"
+                                                                            data-primary-tests="{{ $primaryTests->toJson() }}">
+                                                                            <em class="icon ni ni-plus"></em>Primary
+                                                                        </button>
+                                                                        <button type="button"
+                                                                            class="btn btn-outline-warning btn-sm add-custom-field"
+                                                                            data-test-id="{{ $test->m12_test_id }}"
+                                                                            data-test-number="{{ $test->m12_test_number }}"
+                                                                            data-type="test">
+                                                                            <em class="icon ni ni-plus"></em>Custom
+                                                                        </button>
+                                                                        <button type="button"
+                                                                            class="btn btn-sm {{ !empty($mainRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} btn-open-remark text-nowrap"
+                                                                            data-test-id="{{ $test->m12_test_id }}"
+                                                                            data-test-number="{{ $test->m12_test_number }}"
+                                                                            data-test-name="{{ $test->m12_name }}"
+                                                                            data-field-prefix="results[{{ $test->m12_test_number }}][test]"
+                                                                            title="{{ !empty($mainRemarkVal) ? 'Remark: ' . $mainRemarkVal : 'Add Remark' }}">
+                                                                            <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($mainRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
+                                                                        </button>
+                                                                    </div>
                                                                 </td>
                                                             </tr>
 
@@ -494,6 +546,7 @@
                                                                     $hasSecondary =
                                                                         $primaryTest->secondaryTests &&
                                                                         $primaryTest->secondaryTests->isNotEmpty();
+                                                                    $priRemarkVal = old('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.remarks', $cleanTestRemark($existingPrimaryResult->tr07_remarks ?? ($existingPrimaryResult?->remarkRecord?->m24_remark_text ?? (\App\Models\TestRemark::find($existingPrimaryResult->m24_remark_id ?? 0)?->m24_remark_text ?? ''))));
                                                                 @endphp
 
                                                                 @if (
@@ -501,7 +554,7 @@
                                                                         $existingTestResults->where('m16_primary_test_id', $primaryTest->m16_primary_test_id)->isNotEmpty() ||
                                                                         $customFields->where('m12_test_number', $test->m12_test_number)->where('m16_primary_test_id', $primaryTest->m16_primary_test_id)->isNotEmpty() ||
                                                                         old('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id) !== null)
-                                                                    <tr class="primary-test-row"
+                                                                    <tr class="primary-test-row {{ $errors->has('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.*') ? 'table-danger' : '' }}"
                                                                         data-test-id="{{ $test->m12_test_id }}"
                                                                         data-test-number="{{ $test->m12_test_number }}"
                                                                         data-primary-test-id="{{ $primaryTest->m16_primary_test_id }}">
@@ -520,6 +573,14 @@
                                                                                 <input type="hidden"
                                                                                     name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][result_id]"
                                                                                     value="{{ $existingPrimaryResult->tr07_test_result_id ?? '' }}">
+                                                                                <input type="hidden"
+                                                                                    name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][remarks]"
+                                                                                    class="row-remark-text"
+                                                                                    value="{{ $priRemarkVal }}">
+                                                                                <input type="hidden"
+                                                                                    name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][remark_id]"
+                                                                                    class="row-remark-id"
+                                                                                    value="{{ old('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.remark_id', $existingPrimaryResult->m24_remark_id ?? '') }}">
                                                                                 @php
                                                                                     $testNameLower = strtolower($test->m12_name ?? '');
                                                                                     $isAzoTest = str_contains($testNameLower, 'banned amines') || str_contains($testNameLower, 'aryl amine') || str_contains($testNameLower, 'azo');
@@ -532,9 +593,10 @@
                                                                                 <div class="form-control form-control-sm border-0 bg-light wysiwyg-editor-input @error('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.result') is-invalid @enderror"
                                                                                     contenteditable="true"
                                                                                     data-placeholder="Enter result value">{!! $primaryDefaultVal !!}</div>
+                                                                                <span class="input-group-text bg-white text-danger fw-bold row-remark-star px-1" style="{{ empty($priRemarkVal) ? 'display:none;' : '' }} font-size:13px; cursor:pointer;" title="Remark attached">*</span>
                                                                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="superscript" title="Superscript (Ctrl + .)"><span style="font-weight:bold; font-size:11px;">x<sup>2</sup></span></button>
-<button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
-<button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
+                                                                                <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
+                                                                                <button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
                                                                                 <button type="button"
                                                                                     class="btn btn-outline-light btn-sm open-raw-entry"
                                                                                     data-target-name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][result]"
@@ -584,6 +646,16 @@
                                                                                     data-type="primary">
                                                                                     <em class="icon ni ni-plus"></em> C
                                                                                 </button>
+                                                                                <button type="button"
+                                                                                    class="btn btn-sm {{ !empty($priRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} btn-open-remark text-nowrap"
+                                                                                    data-test-id="{{ $test->m12_test_id }}"
+                                                                                    data-test-number="{{ $test->m12_test_number }}"
+                                                                                    data-primary-test-id="{{ $primaryTest->m16_primary_test_id }}"
+                                                                                    data-test-name="{{ $primaryTest->m16_name }}"
+                                                                                    data-field-prefix="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}]"
+                                                                                    title="{{ !empty($priRemarkVal) ? 'Remark: ' . $priRemarkVal : 'Add Remark' }}">
+                                                                                    <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($priRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
+                                                                                </button>
                                                                             </div>
                                                                         </td>
                                                                     </tr>
@@ -601,10 +673,11 @@
                                                                                         $secondaryTest->m17_secondary_test_id,
                                                                                     )
                                                                                     ->first();
+                                                                                $secRemarkVal = old('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.secondary_tests.' . $secondaryTest->m17_secondary_test_id . '.remarks', $cleanTestRemark($existingSecondaryResult->tr07_remarks ?? ($existingSecondaryResult?->remarkRecord?->m24_remark_text ?? (\App\Models\TestRemark::find($existingSecondaryResult->m24_remark_id ?? 0)?->m24_remark_text ?? ''))));
                                                                             @endphp
 
                                                                             @if ($existingSecondaryResult || $customFields->where('m12_test_number', $test->m12_test_number)->where('m16_primary_test_id', $primaryTest->m16_primary_test_id)->where('m17_secondary_test_id', $secondaryTest->m17_secondary_test_id)->isNotEmpty() || old('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.secondary_tests.' . $secondaryTest->m17_secondary_test_id) !== null)
-                                                                                <tr class="secondary-test-row"
+                                                                                <tr class="secondary-test-row {{ $errors->has('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.secondary_tests.' . $secondaryTest->m17_secondary_test_id . '.*') ? 'table-danger' : '' }}"
                                                                                     data-test-number="{{ $test->m12_test_number }}"
                                                                                     data-primary-test-id="{{ $primaryTest->m16_primary_test_id }}"
                                                                                     data-secondary-test-id="{{ $secondaryTest->m17_secondary_test_id }}">
@@ -630,6 +703,14 @@
                                                                                             <input type="hidden"
                                                                                                 name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][secondary_tests][{{ $secondaryTest->m17_secondary_test_id }}][result_id]"
                                                                                                 value="{{ $existingSecondaryResult->tr07_test_result_id ?? '' }}">
+                                                                                            <input type="hidden"
+                                                                                                name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][secondary_tests][{{ $secondaryTest->m17_secondary_test_id }}][remarks]"
+                                                                                                class="row-remark-text"
+                                                                                                value="{{ $secRemarkVal }}">
+                                                                                            <input type="hidden"
+                                                                                                name="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][secondary_tests][{{ $secondaryTest->m17_secondary_test_id }}][remark_id]"
+                                                                                                class="row-remark-id"
+                                                                                                value="{{ old('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.secondary_tests.' . $secondaryTest->m17_secondary_test_id . '.remark_id', $existingSecondaryResult->m24_remark_id ?? '') }}">
                                                                                              @php
                                                                                                 $testNameLower = strtolower($test->m12_name ?? '');
                                                                                                 $isAzoTest = str_contains($testNameLower, 'banned amines') || str_contains($testNameLower, 'aryl amine') || str_contains($testNameLower, 'azo');
@@ -642,6 +723,7 @@
                                                                                             <div class="form-control form-control-sm border-0 bg-light wysiwyg-editor-input @error('results.' . $test->m12_test_number . '.primary_tests.' . $primaryTest->m16_primary_test_id . '.secondary_tests.' . $secondaryTest->m17_secondary_test_id . '.result') is-invalid @enderror"
                                                                                                 contenteditable="true"
                                                                                                 data-placeholder="Enter result value">{!! $secondaryDefaultVal !!}</div>
+                                                                                            <span class="input-group-text bg-white text-danger fw-bold row-remark-star px-1" style="{{ empty($secRemarkVal) ? 'display:none;' : '' }} font-size:13px; cursor:pointer;" title="Remark attached">*</span>
                                                                                             <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="superscript" title="Superscript (Ctrl + .)"><span style="font-weight:bold; font-size:11px;">x<sup>2</sup></span></button>
                                                                                             <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
                                                                                             <button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
@@ -691,6 +773,17 @@
                                                                                                 <em
                                                                                                     class="icon ni ni-plus"></em>
                                                                                                 C
+                                                                                            </button>
+                                                                                            <button type="button"
+                                                                                                class="btn btn-sm {{ !empty($secRemarkVal) ? 'btn-info text-white' : 'btn-outline-info' }} btn-open-remark text-nowrap"
+                                                                                                data-test-id="{{ $test->m12_test_id }}"
+                                                                                                data-test-number="{{ $test->m12_test_number }}"
+                                                                                                data-primary-test-id="{{ $primaryTest->m16_primary_test_id }}"
+                                                                                                data-secondary-test-id="{{ $secondaryTest->m17_secondary_test_id }}"
+                                                                                                data-test-name="{{ $secondaryTest->m17_name }}"
+                                                                                                data-field-prefix="results[{{ $test->m12_test_number }}][primary_tests][{{ $primaryTest->m16_primary_test_id }}][secondary_tests][{{ $secondaryTest->m17_secondary_test_id }}]"
+                                                                                                title="{{ !empty($secRemarkVal) ? 'Remark: ' . $secRemarkVal : 'Add Remark' }}">
+                                                                                                <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">{{ !empty($secRemarkVal) ? 'Remark *' : '+ Remark' }}</span>
                                                                                             </button>
                                                                                         </div>
                                                                                     </td>
@@ -1657,17 +1750,10 @@
             $('#modalPreviewTestDate').text(testDateVal);
             $('#modalPreviewPerfDate').text(perfDateVal);
 
-            const remarksVal = document.querySelector('textarea[name="remarks"]')?.value || '';
-            if (remarksVal.trim()) {
-                $('#previewRemarksContainer').removeClass('d-none');
-                $('#previewRemarksText').text(remarksVal);
-            } else {
-                $('#previewRemarksContainer').addClass('d-none');
-            }
-
             const $tbody = $('#previewResultsTableBody');
             $tbody.empty();
 
+            let previewRemarksList = [];
             const rows = document.querySelectorAll('table[id^="results_table_"] tbody tr');
             rows.forEach(tr => {
                 if (tr.classList.contains('d-none') || tr.style.display === 'none') return;
@@ -1675,6 +1761,22 @@
                 const serial = tr.cells[0]?.textContent.trim() || '';
                 const paramEl = tr.cells[1]?.querySelector('input.custom-field-input') || tr.cells[1];
                 const paramName = paramEl?.value ? paramEl.value.trim() : (paramEl?.textContent.trim() || '');
+
+                const remInput = tr.querySelector('.row-remark-text');
+                const starSpan = tr.querySelector('.row-remark-star');
+                const remVal = remInput ? (remInput.value || '').trim() : '';
+                const starStr = (starSpan && starSpan.style.display !== 'none' && starSpan.textContent.trim())
+                    ? starSpan.textContent.trim()
+                    : (remVal ? '*' : '');
+
+                if (remVal) {
+                    previewRemarksList.push({
+                        star: starStr,
+                        label: paramName,
+                        text: remVal
+                    });
+                }
+                const starHtml = starStr ? `<span class="text-danger fw-bold ms-1" style="font-size: 14px;" title="Remark: ${escapeHtml(remVal)} (${escapeHtml(starStr)})">${escapeHtml(starStr)}</span>` : '';
 
                 const parentManuscriptBox = tr.cells[2]?.querySelector('[id^="parent-manuscript-input-"]');
                 const wysiwygDiv = tr.cells[2]?.querySelector('.wysiwyg-editor-input');
@@ -1690,7 +1792,7 @@
                             <td class="text-center align-middle fw-bold">${serial}</td>
                             <td class="align-middle" colspan="3">
                                 <strong class="text-dark">${escapeHtml(paramName)}</strong>
-                               </td>
+                            </td>
                         </tr>
                     `);
                     return;
@@ -1702,7 +1804,7 @@
                             <td class="text-center align-middle fw-bold">${serial}</td>
                             <td class="align-middle" colspan="3">
                                 <strong class="text-dark">${escapeHtml(paramName)}</strong>
-                                </td>
+                            </td>
                         </tr>
                     `);
                     return;
@@ -1715,11 +1817,29 @@
                     <tr class="bg-white border-bottom">
                         <td class="text-center align-middle">${serial}</td>
                         <td class="align-middle fw-semibold">${escapeHtml(paramName)}</td>
-                        <td class="align-middle text-primary fw-bold">${resultVal || '-'}</td>
+                        <td class="align-middle text-primary fw-bold">${resultVal || '-'}${starHtml}</td>
                         <td class="text-center align-middle">${escapeHtml(unitVal) || '-'}</td>
                     </tr>
                 `);
             });
+
+            // Populate remarks at the bottom
+            const generalRemark = (document.querySelector('textarea[name="remarks"]')?.value || '').trim();
+            if (previewRemarksList.length > 0 || generalRemark) {
+                let remarksHtml = '<div class="card bg-lighter border p-3 mt-2"><h6 class="fs-12px text-uppercase fw-bold text-secondary mb-2"><em class="icon ni ni-notes me-1 text-info"></em> Technical Observations & Remarks</h6><ul class="list-unstyled mb-0 small">';
+                previewRemarksList.forEach(item => {
+                    remarksHtml += `<li class="mb-1"><span class="text-danger fw-bold me-1">${escapeHtml(item.star)}</span> <strong>${escapeHtml(item.label)}:</strong> <span class="text-dark">${escapeHtml(item.text)}</span></li>`;
+                });
+                if (generalRemark) {
+                    remarksHtml += `<li class="mt-2 pt-2 border-top"><strong class="text-muted">General Remark:</strong> <span class="text-dark">${escapeHtml(generalRemark)}</span></li>`;
+                }
+                remarksHtml += '</ul></div>';
+                $('#previewRemarksContainer').removeClass('d-none');
+                $('#previewRemarksText').html(remarksHtml);
+            } else {
+                $('#previewRemarksContainer').addClass('d-none');
+                $('#previewRemarksText').empty();
+            }
         }
 
         function confirmCompleteSubmission() {
@@ -1904,8 +2024,11 @@
                             <div class="input-group input-group-sm ${pt.secondary_tests && pt.secondary_tests.length > 0 ? 'd-none' : ''}">
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pt.m16_primary_test_id}][test_id]" value="${testNumber}">
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pt.m16_primary_test_id}][primary_test_id]" value="${pt.m16_primary_test_id}">
+                                <input type="hidden" name="results[${testNumber}][primary_tests][${pt.m16_primary_test_id}][remarks]" class="row-remark-text" value="">
+                                <input type="hidden" name="results[${testNumber}][primary_tests][${pt.m16_primary_test_id}][remark_id]" class="row-remark-id" value="">
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pt.m16_primary_test_id}][result]" class="wysiwyg-hidden-val" value="${defaultResultVal}">
                                 <div class="form-control form-control-sm border-0 bg-light wysiwyg-editor-input" contenteditable="true" data-placeholder="Enter result value">${defaultResultVal}</div>
+                                <span class="input-group-text bg-white text-danger fw-bold row-remark-star px-1" style="display:none; font-size:13px; cursor:pointer;" title="Remark attached">*</span>
                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="superscript" title="Superscript (Ctrl + .)"><span style="font-weight:bold; font-size:11px;">x<sup>2</sup></span></button>
                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
                                 <button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
@@ -1931,6 +2054,14 @@
                                     data-type="primary">
                                     <em class="icon ni ni-plus"></em> C
                                 </button>
+                                <button type="button" class="btn btn-outline-info btn-sm btn-open-remark text-nowrap"
+                                    data-test-number="${testNumber}"
+                                    data-primary-test-id="${pt.m16_primary_test_id}"
+                                    data-test-name="${pt.m16_name}"
+                                    data-field-prefix="results[${testNumber}][primary_tests][${pt.m16_primary_test_id}]"
+                                    title="Add Remark">
+                                    <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">+ Remark</span>
+                                </button>
                             </div>
                         </td>
                     </tr>`;
@@ -1950,6 +2081,9 @@
                             tableBody.append(rowHtml);
                         }
                     }
+                }
+                if (typeof window.recalculateRemarksStars === 'function') {
+                    window.recalculateRemarksStars();
                 }
             }
 
@@ -2237,8 +2371,11 @@
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}][test_id]" value="${testNumber}">
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}][primary_test_id]" value="${pId}">
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}][secondary_test_id]" value="${st.m17_secondary_test_id}">
+                                <input type="hidden" name="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}][remarks]" class="row-remark-text" value="">
+                                <input type="hidden" name="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}][remark_id]" class="row-remark-id" value="">
                                 <input type="hidden" name="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}][result]" class="wysiwyg-hidden-val" value="${defaultResultVal}">
                                 <div class="form-control form-control-sm border-0 bg-light wysiwyg-editor-input" contenteditable="true" data-placeholder="Enter result value">${defaultResultVal}</div>
+                                <span class="input-group-text bg-white text-danger fw-bold row-remark-star px-1" style="display:none; font-size:13px; cursor:pointer;" title="Remark attached">*</span>
                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="superscript" title="Superscript (Ctrl + .)"><span style="font-weight:bold; font-size:11px;">x<sup>2</sup></span></button>
                                 <button type="button" class="btn btn-outline-light btn-sm btn-wysiwyg-cmd" data-cmd="subscript" title="Subscript (Ctrl + ,)"><span style="font-weight:bold; font-size:11px;">x<sub>2</sub></span></button>
                                 <button type="button" class="btn btn-outline-light btn-sm btn-open-symbols" title="Insert Symbol"><span style="font-weight:bold; font-size:11px;">Ω</span></button>
@@ -2258,6 +2395,15 @@
                                     data-type="secondary">
                                     <em class="icon ni ni-plus"></em> C
                                 </button>
+                                <button type="button" class="btn btn-outline-info btn-sm btn-open-remark text-nowrap"
+                                    data-test-number="${testNumber}"
+                                    data-primary-test-id="${pId}"
+                                    data-secondary-test-id="${st.m17_secondary_test_id}"
+                                    data-test-name="${st.m17_name}"
+                                    data-field-prefix="results[${testNumber}][primary_tests][${pId}][secondary_tests][${st.m17_secondary_test_id}]"
+                                    title="Add Remark">
+                                    <em class="icon ni ni-notes me-1"></em><span class="btn-remark-label">+ Remark</span>
+                                </button>
                             </div>
                         </td>
                     </tr>`;
@@ -2267,6 +2413,10 @@
                     lastRow = $(this);
                 });
                 lastRow.after(rowHtml);
+
+                if (typeof window.recalculateRemarksStars === 'function') {
+                    window.recalculateRemarksStars();
+                }
 
                 // Hide primary test input group since it now has secondary tests
                 const primaryInputGroup = tableBody.find(`.primary-test-row[data-primary-test-id="${pId}"] .input-group`);
@@ -2410,6 +2560,278 @@
             $(this).closest('td').find('.validation-error-badge').remove();
             $(this).closest('.input-group').next('.validation-error-badge').remove();
             $(this).closest('tr').removeClass('row-invalid-highlight');
+        });
+
+        // ==========================================
+        // Test Remarks Management & Sequential Stars
+        // ==========================================
+        let currentActiveRemarkRow = null;
+
+        window.recalculateRemarksStars = function() {
+            let count = 0;
+            const rows = document.querySelectorAll('table[id^="results_table_"] tbody tr');
+            rows.forEach((tr) => {
+                const remarkInput = tr.querySelector('.row-remark-text');
+                if (!remarkInput) return;
+
+                const textVal = (remarkInput.value || '').trim();
+                const actionBtn = tr.querySelector('.btn-open-remark');
+                const starBadge = tr.querySelector('.row-remark-star');
+
+                if (textVal !== '') {
+                    count++;
+                    const starStr = '*'.repeat(count);
+                    if (starBadge) {
+                        starBadge.textContent = starStr;
+                        starBadge.style.display = '';
+                        starBadge.setAttribute('title', 'Remark: ' + textVal + ' (' + starStr + ')');
+                    }
+                    if (actionBtn) {
+                        actionBtn.classList.remove('btn-outline-info');
+                        actionBtn.classList.add('btn-info', 'text-white');
+                        const label = actionBtn.querySelector('.btn-remark-label');
+                        if (label) label.textContent = 'Remark ' + starStr;
+                        actionBtn.setAttribute('title', 'Remark: ' + textVal + ' (' + starStr + ')');
+                    }
+                } else {
+                    if (starBadge) {
+                        starBadge.textContent = '';
+                        starBadge.style.display = 'none';
+                    }
+                    if (actionBtn) {
+                        actionBtn.classList.remove('btn-info', 'text-white');
+                        actionBtn.classList.add('btn-outline-info');
+                        const label = actionBtn.querySelector('.btn-remark-label');
+                        if (label) label.textContent = '+ Remark';
+                        actionBtn.setAttribute('title', 'Add Remark');
+                    }
+                }
+            });
+        };
+
+        // Recalculate on page load
+        $(document).ready(function() {
+            window.recalculateRemarksStars();
+        });
+
+        // Click on + Remark button
+        $(document).on('click', '.btn-open-remark', function() {
+            const btn = $(this);
+            const row = btn.closest('tr');
+            currentActiveRemarkRow = row;
+
+            const testId = btn.data('test-id') || '';
+            const testNumber = btn.data('test-number') || '';
+            const testName = btn.data('test-name') || 'Test';
+            const prefix = btn.data('field-prefix') || '';
+
+            const currentRemark = (row.find('.row-remark-text').val() || '').trim();
+            const currentRemarkId = row.find('.row-remark-id').val() || '';
+
+            $('#modalRemarkHeading').text(`Remark - ${testName}`);
+            $('#modalRemarkTestId').val(testId);
+            $('#modalRemarkTestNumber').val(testNumber);
+            $('#modalRemarkId').val(currentRemarkId);
+            $('#modalRemarkFieldPrefix').val(prefix);
+            $('#modalRemarkInput').val(currentRemark);
+
+            // Enforce read-only state if results are submitted
+            const isResultSubmitted = {{ (isset($existingResults) && in_array(optional($existingResults->first())->tr07_result_status, ['SUBMITTED', 'RESULTED', 'COMPLETED', 'VERIFIED', 'REPORTED', 'FINALIZED'])) ? 'true' : 'false' }};
+            if (isResultSubmitted) {
+                $('#modalRemarkSubmittedNotice').removeClass('d-none').addClass('d-flex');
+                $('#modalRemarkInput').prop('disabled', true);
+                $('#btnApplyRemark').hide();
+                $('#btnDeleteRemark').hide();
+                $('#remarkSuggestionsWrapper').hide();
+            } else {
+                $('#modalRemarkSubmittedNotice').addClass('d-none').removeClass('d-flex');
+                $('#modalRemarkInput').prop('disabled', false);
+                $('#btnApplyRemark').show();
+                if (currentRemark) {
+                    $('#btnDeleteRemark').show();
+                } else {
+                    $('#btnDeleteRemark').hide();
+                }
+                $('#remarkSuggestionsWrapper').show();
+            }
+
+            loadRemarkSuggestions(testId, testNumber);
+            $('#testRemarkModal').modal('show');
+        });
+
+        function loadRemarkSuggestions(testId, testNumber) {
+            $('#suggestionsSpinner').removeClass('d-none');
+            $('#remarkSuggestionsBox').html('<span class="text-muted fs-11px">Fetching suggestions from memory...</span>');
+
+            $.ajax({
+                url: '{{ route('get_remark_suggestions') }}',
+                method: 'GET',
+                data: { test_id: testId, test_number: testNumber },
+                dataType: 'json',
+                success: function(res) {
+                    $('#suggestionsSpinner').addClass('d-none');
+                    if (res.success && res.suggestions && res.suggestions.length > 0) {
+                        let html = '';
+                        res.suggestions.forEach(item => {
+                            const badgeClass = item.is_my_remark ? 'btn-primary' : (item.is_my_ro ? 'btn-outline-primary' : 'btn-outline-secondary');
+                            const safeText = $('<div>').text(item.text).html();
+                            const tip = item.is_my_remark ? 'Previously used by you' : (item.is_my_ro ? 'Used in your lab' : 'Past remark');
+                            html += `<button type="button" class="btn btn-xs ${badgeClass} text-start suggestion-pill text-truncate" style="max-width: 100%;" data-id="${item.id}" data-text="${safeText}" title="${tip}">
+                                <em class="icon ni ni-arrow-right me-1"></em> ${safeText}
+                            </button>`;
+                        });
+                        $('#remarkSuggestionsBox').html(html);
+                    } else {
+                        $('#remarkSuggestionsBox').html('<span class="text-muted fs-11px">No previous remarks recorded for this test yet. Enter one below!</span>');
+                    }
+                },
+                error: function() {
+                    $('#suggestionsSpinner').addClass('d-none');
+                    $('#remarkSuggestionsBox').html('<span class="text-muted fs-11px">Could not load suggestions.</span>');
+                }
+            });
+        }
+
+        $(document).on('click', '.suggestion-pill', function() {
+            const text = $(this).data('text');
+            const remId = $(this).data('id');
+            $('#modalRemarkInput').val(text);
+            $('#modalRemarkId').val(remId);
+            $('#btnDeleteRemark').show();
+        });
+
+        window.saveRemarkFromModal = function() {
+            const text = ($('#modalRemarkInput').val() || '').trim();
+            let remId = $('#modalRemarkId').val() || '';
+            const testId = $('#modalRemarkTestId').val();
+            const testNumber = $('#modalRemarkTestNumber').val();
+            const prefix = $('#modalRemarkFieldPrefix').val();
+
+            let row = currentActiveRemarkRow;
+            if (!row || !row.length) {
+                if (prefix) {
+                    row = $(`.btn-open-remark[data-field-prefix="${prefix}"]`).closest('tr');
+                }
+                if (!row || !row.length) {
+                    row = $(`tr[data-test-number="${testNumber}"]`).first();
+                }
+            }
+
+            if (row && row.length) {
+                let remarkTextInput = row.find('.row-remark-text');
+                let remarkIdInput = row.find('.row-remark-id');
+
+                let container = row.find('.input-group, .result-input-group');
+                if (!container.length) {
+                    container = row.find('td:nth-child(3)');
+                }
+
+                if (!remarkTextInput.length && prefix) {
+                    container.append(`<input type="hidden" name="${prefix}[remarks]" class="row-remark-text" value="">`);
+                    remarkTextInput = row.find('.row-remark-text');
+                }
+                if (!remarkIdInput.length && prefix) {
+                    container.append(`<input type="hidden" name="${prefix}[remark_id]" class="row-remark-id" value="">`);
+                    remarkIdInput = row.find('.row-remark-id');
+                }
+
+                if (remarkTextInput.length) remarkTextInput.val(text);
+                if (remarkIdInput.length) remarkIdInput.val(remId);
+            }
+
+            if (text && !remId) {
+                $.ajax({
+                    url: '{{ route('save_remark_library') }}',
+                    method: 'POST',
+                    data: {
+                        _token: '{{ csrf_token() }}',
+                        test_id: testId,
+                        test_number: testNumber,
+                        remark_text: text
+                    },
+                    success: function(res) {
+                        if (res.success && res.remark_id && row && row.length) {
+                            row.find('.row-remark-id').val(res.remark_id);
+                        }
+                    }
+                });
+            }
+
+            if (typeof window.recalculateRemarksStars === 'function') {
+                window.recalculateRemarksStars();
+            }
+
+            const modalEl = document.getElementById('testRemarkModal');
+            if (modalEl) {
+                const modalInst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                modalInst.hide();
+            }
+            $('#testRemarkModal').modal('hide');
+
+            const Toast = Swal.mixin({
+                toast: true,
+                position: 'top-end',
+                showConfirmButton: false,
+                timer: 1500,
+                timerProgressBar: true
+            });
+            Toast.fire({
+                icon: 'success',
+                title: text ? 'Remark attached to test' : 'Remark removed'
+            });
+        };
+
+        window.deleteRemarkFromModal = function() {
+            const prefix = $('#modalRemarkFieldPrefix').val();
+            const testNumber = $('#modalRemarkTestNumber').val();
+
+            let row = currentActiveRemarkRow;
+            if (!row || !row.length) {
+                if (prefix) {
+                    row = $(`.btn-open-remark[data-field-prefix="${prefix}"]`).closest('tr');
+                }
+                if (!row || !row.length) {
+                    row = $(`tr[data-test-number="${testNumber}"]`).first();
+                }
+            }
+
+            if (row && row.length) {
+                row.find('.row-remark-text').val('');
+                row.find('.row-remark-id').val('');
+            }
+
+            if (typeof window.recalculateRemarksStars === 'function') {
+                window.recalculateRemarksStars();
+            }
+
+            const modalEl = document.getElementById('testRemarkModal');
+            if (modalEl) {
+                const modalInst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                modalInst.hide();
+            }
+            $('#testRemarkModal').modal('hide');
+
+            const Toast = Swal.mixin({
+                toast: true,
+                position: 'top-end',
+                showConfirmButton: false,
+                timer: 1500,
+                timerProgressBar: true
+            });
+            Toast.fire({
+                icon: 'info',
+                title: 'Remark removed'
+            });
+        };
+
+        $(document).on('click', '#btnApplyRemark', function(e) {
+            e.preventDefault();
+            window.saveRemarkFromModal();
+        });
+
+        $(document).on('click', '#btnDeleteRemark', function(e) {
+            e.preventDefault();
+            window.deleteRemarkFromModal();
         });
     </script>
 
@@ -2945,6 +3367,73 @@
             </div>
         </div>
     </div>
+    <!-- Test Remark Modal & Memory Library -->
+    <div class="modal fade" id="testRemarkModal" tabindex="-1" aria-labelledby="testRemarkModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header bg-info text-white py-2 px-3">
+                    <h6 class="modal-title fs-14px fw-bold text-white mb-0" id="testRemarkModalLabel">
+                        <em class="icon ni ni-notes me-1"></em> <span id="modalRemarkHeading">Test Remark</span>
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div id="modalRemarkSubmittedNotice" class="alert alert-warning py-2 px-3 small mb-3 d-none align-items-center">
+                        <em class="icon ni ni-alert-circle fs-18px me-2 text-warning"></em>
+                        <div>
+                            <strong>Submitted Result (Locked)</strong>
+                            <div class="fs-11px text-muted">Test results have been submitted and finalized. Remarks are in read-only mode and cannot be modified.</div>
+                        </div>
+                    </div>
+
+                    <input type="hidden" id="modalRemarkRowIndex" value="">
+                    <input type="hidden" id="modalRemarkTestId" value="">
+                    <input type="hidden" id="modalRemarkTestNumber" value="">
+                    <input type="hidden" id="modalRemarkId" value="">
+                    <input type="hidden" id="modalRemarkFieldPrefix" value="">
+
+                    <!-- Past Remark Suggestions Memory -->
+                    <div class="mb-3" id="remarkSuggestionsWrapper">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-semibold fs-12px mb-0 text-secondary">
+                                <em class="icon ni ni-histroy text-info me-1"></em> Past Remarks for This Test:
+                            </label>
+                            <span id="suggestionsSpinner" class="spinner-border spinner-border-sm text-info d-none" role="status" aria-hidden="true"></span>
+                        </div>
+                        <div id="remarkSuggestionsBox" class="border rounded p-2 bg-light d-flex flex-wrap gap-1" style="max-height: 120px; overflow-y: auto;">
+                            <span class="text-muted fs-11px">Loading suggestions...</span>
+                        </div>
+                        <div class="fs-11px text-muted mt-1">
+                            Click any past suggestion above to quickly load it, or enter a new remark below.
+                        </div>
+                    </div>
+
+                    <!-- Remark Input -->
+                    <div class="form-group mb-2">
+                        <label class="form-label fw-semibold fs-12px" for="modalRemarkInput">
+                            Remark Text
+                        </label>
+                        <textarea class="form-control form-control-sm" id="modalRemarkInput" rows="3" placeholder="Enter specific observation, deviation, or condition for this test..."></textarea>
+                        <div class="fs-11px text-muted mt-1">
+                            This remark will be printed on the last page of the final report before the QR code with sequential star notation (*, **, etc.).
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2 bg-light d-flex justify-content-between">
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteRemark" onclick="window.deleteRemarkFromModal()">
+                        <em class="icon ni ni-trash me-1"></em> Remove Remark
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-sm btn-info text-white fw-bold" id="btnApplyRemark" onclick="window.saveRemarkFromModal()">
+                            <em class="icon ni ni-check me-1"></em> Save Remark
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Result Entry Preview & Complete Modal -->
     <div class="modal fade" id="testResultPreviewModal" tabindex="-1" aria-labelledby="testResultPreviewModalLabel" aria-hidden="true" data-bs-backdrop="static">
         <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
