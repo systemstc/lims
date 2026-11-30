@@ -15,7 +15,7 @@ use App\Http\Controllers\CumulativeReportController;
 use App\Http\Controllers\ValidationController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PasswordResetController;
-use App\Http\Controllers\RazorpayController;
+use App\Http\Controllers\PayUController;
 use App\Http\Controllers\SampleTransferController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\WalletController;
@@ -83,9 +83,9 @@ Route::middleware(['access_control'])->group(function () {
     Route::post('user/{user}/toggle-2fa', [MasterController::class, 'toggleTwoFactorAccess'])->name('toggle_2fa_access');
 
 
-    Route::get('payment/sample-checkout', [RazorpayController::class, 'sampleCheckout'])->name('payment.sample_checkout');
-    Route::post('payment/create-sample-order', [RazorpayController::class, 'createSampleOrder'])->name('payment.create_sample_order');
-    Route::post('payment/verify-sample', [RazorpayController::class, 'verifySamplePayment'])->name('payment.verify_sample');
+    Route::get('payment/sample-checkout', [PayUController::class, 'sampleCheckout'])->name('payment.sample_checkout');
+    Route::post('payment/payu/sample-initiate', [PayUController::class, 'initiateSamplePayment'])->name('payment.payu.sample.initiate');
+    Route::match(['get', 'post'], 'payment/payu/sample-response', [PayUController::class, 'handleSampleResponse'])->name('payment.payu.sample.response');
 
     Route::get('/search-names', [SampleController::class, 'searchNames'])->name('search.names');
 
@@ -407,10 +407,7 @@ Route::middleware(['access_control'])->group(function () {
     Route::post('sample-custody/forward', [CustodyController::class, 'forward'])->name('sample.custody.forward');
     Route::get('sample-custody/timeline/{sampleId}', [CustodyController::class, 'timeline'])->name('sample.custody.timeline');
 
-    // Payment for testing
-    // Route::get('/razorpay-checkout', [RazorpayController::class, 'checkout'])->name('razorpay.checkout');
-    // Route::post('/create-order', [RazorpayController::class, 'createOrder'])->name('razorpay.createOrder');
-    // Route::post('/verify-payment', [RazorpayController::class, 'verifyPayment'])->name('razorpay.verifyPayment');
+
 
     Route::get('view-support', [FrontController::class, 'viewSupport'])->name('view_support');
 
@@ -450,13 +447,13 @@ Route::post('/wallet/process-reporting', [WalletController::class, 'processToRep
 // Download Statement
 Route::get('/wallet/statement', [WalletController::class, 'downloadStatement'])->name('wallet.statement');
 
-// Razorpay Payment Routes
-Route::get('/payment/checkout', [RazorpayController::class, 'checkout'])->name('payment.checkout');
-Route::post('/razorpay/create-order', [RazorpayController::class, 'createOrder'])->name('razorpay.create.order');
-Route::post('/razorpay/verify-payment', [RazorpayController::class, 'verifyPayment'])->name('razorpay.verify.payment');
-Route::get('/razorpay/payment-status/{orderId}', [RazorpayController::class, 'getPaymentStatus'])->name('razorpay.payment.status');
-
-Route::post('/razorpay/webhook', [RazorpayController::class, 'webhook'])->name('razorpay.webhook');
+// PayU Payment Routes
+Route::get('/payment/checkout', function () {
+    return view('payments.payment');
+})->name('payment.checkout');
+Route::post('/wallet/payu/initiate', [PayUController::class, 'initiateWalletTopup'])->name('wallet.payu.initiate');
+Route::match(['get', 'post'], '/wallet/payu/response', [PayUController::class, 'handleWalletResponse'])->name('payment.payu.wallet.response');
+Route::post('/payment/payu/webhook', [PayUController::class, 'handleWebhook'])->name('payment.payu.webhook');
 
 
 Route::get('/get-all-samples-data', [AllottmentController::class, 'getAllSamplesData'])->name('get_all_samples_data');

@@ -40,7 +40,7 @@
                                                 <td>{{ $customer->m07_name }}</td>
                                                 <td>{{ $customer->customerType->m09_name ?? '' }}</td>
                                                 <td><b>{{ $customer->m07_gst }}</b></td>
-                                                <td>{{ $customer->district->m02_name }}</td>
+                                                <td>{{ $customer->district?->m02_name }}</td>
                                                 <td><span class="badge bg-success">{{ count($customer->locations) }}</span>
                                                 </td>
                                                 <td>{{ $customer->created_at }}</td>

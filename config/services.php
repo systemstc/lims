@@ -35,9 +35,12 @@ return [
         ],
     ],
 
-    'razorpay' => [
-        'key' => env('RAZORPAY_KEY_ID'),
-        'secret' => env('RAZORPAY_KEY_SECRET'),
+    'payu' => [
+        'key' => env('PAYU_MERCHANT_KEY', 'gtKFFx'),
+        'salt' => env('PAYU_MERCHANT_SALT', 'eCwWELxi'),
+        'mode' => env('PAYU_MODE', 'test'),
+        'test_url' => 'https://test.payu.in/_payment',
+        'live_url' => 'https://secure.payu.in/_payment',
     ],
 
     'way2send' => [

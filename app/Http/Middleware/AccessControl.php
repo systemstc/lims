@@ -141,10 +141,13 @@ class AccessControl
             'admin.profile.update',
             'admin.profile.password',
 
-            // manual payment
+            // PayU Payment routes
             'payment.sample_checkout',
-            'payment.create_sample_order',
-            'payment.verify_sample',
+            'payment.payu.sample.initiate',
+            'payment.payu.sample.response',
+            'wallet.payu.initiate',
+            'payment.payu.wallet.response',
+            'payment.payu.webhook',
 
             // Customer Login
             'customer.login',

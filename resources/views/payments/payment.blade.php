@@ -1,65 +1,33 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Razorpay Test Payment</title>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PayU Payment Gateway Test</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
 </head>
-
-<body>
-    <h2>Test Razorpay Payment</h2>
-    <input type="number" id="amount" value="100" placeholder="Enter amount">
-    <button id="payBtn">Pay Now</button>
-
-    <script>
-        document.getElementById('payBtn').addEventListener('click', async function() {
-            const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-            const amount = document.getElementById('amount').value;
-
-            const res = await fetch("{{ route('razorpay.createOrder') }}", {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': token
-                },
-                body: JSON.stringify({
-                    amount: amount
-                })
-            });
-
-            const data = await res.json();
-            if (!data.success) {
-                alert("Error: " + data.message);
-                return;
-            }
-
-            const options = {
-                key: data.key,
-                amount: data.amount,
-                currency: 'INR',
-                name: 'LIMS Payment',
-                description: 'Test Transaction',
-                order_id: data.order_id,
-                handler: async function(response) {
-                    const verifyRes = await fetch("{{ route('razorpay.verifyPayment') }}", {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRF-TOKEN': token
-                        },
-                        body: JSON.stringify(response)
-                    });
-                    const verifyData = await verifyRes.json();
-                    alert(verifyData.message);
-                }
-            };
-
-            const rzp = new Razorpay(options);
-            rzp.open();
-        });
-    </script>
+<body class="bg-light py-5">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-md-5">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-success text-white text-center py-3">
+                        <h4 class="mb-0">PayU Payment Gateway Test</h4>
+                    </div>
+                    <div class="card-body p-4">
+                        <form method="POST" action="{{ route('wallet.payu.initiate') }}">
+                            @csrf
+                            <input type="hidden" name="customerId" value="{{ Session::get('customer_id') ?? 1 }}">
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Amount (₹)</label>
+                                <input type="number" name="amount" class="form-control" value="100" min="1" step="0.01" required>
+                            </div>
+                            <button type="submit" class="btn btn-success w-100 py-2 fw-bold">Proceed to PayU</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </body>
-
 </html>

@@ -282,7 +282,9 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <form id="topupForm">
+                    <form id="topupForm" method="POST" action="{{ route('wallet.payu.initiate') }}">
+                        @csrf
+                        <input type="hidden" name="customerId" value="{{ $wallet->m07_customer_id }}">
                         <div class="form-group">
                             <label class="form-label">Amount (INR)</label>
                             <div class="form-control-wrap">
@@ -316,11 +318,11 @@
                                 <li>
                                     <div class="custom-control custom-radio">
                                         <input type="radio" class="custom-control-input" name="paymentMethod"
-                                            id="razorpay" value="razorpay" checked>
-                                        <label class="custom-control-label" for="razorpay">
+                                            id="payu" value="payu" checked>
+                                        <label class="custom-control-label" for="payu">
                                             <span class="d-flex align-items-center">
                                                 <em class="icon ni ni-credit-card me-2"></em>
-                                                <span>UPI / Card / Net Banking</span>
+                                                <span>PayU (UPI / Cards / Net Banking)</span>
                                             </span>
                                         </label>
                                     </div>
@@ -409,7 +411,6 @@
         </div>
     </div>
 
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
     <script>
         $(document).ready(function() {
             // Quick amount selection
@@ -418,7 +419,7 @@
                 $('#topupAmount').val(amount);
             });
 
-            // Proceed to Payment
+            // Proceed to Payment via PayU
             $('#proceedPayment').on('click', function() {
                 const amount = $('#topupAmount').val();
 
@@ -431,19 +432,20 @@
                     return;
                 }
 
-                initiateRazorpayPayment(amount);
+                if (typeof showLoader === 'function') {
+                    showLoader();
+                }
+                $('#topupForm').submit();
             });
 
             // Process to Reporting
             $('.process-reporting-btn').on('click', function() {
                 const sampleId = $(this).data('sample-id');
                 const holdAmount = parseFloat($(this).data('hold-amount'));
-                // const holdAmount = parseFloat($('#holdAmount').text().replace('₹', '').replace(',', ''));
                 const invoice = $(this).data('invoice');
                 const availableBalance = parseFloat($('#availableBalance').text().replace('₹', '').replace(
                     ',', ''));
 
-                console.log(holdAmount);
                 if (availableBalance < holdAmount) {
                     showInsufficientBalanceModal(sampleId, holdAmount, invoice, availableBalance);
                 } else {
@@ -451,7 +453,7 @@
                 }
             });
 
-            // Pay Now from Insufficient Balance Modal
+            // Pay Now from Insufficient Balance Modal via PayU
             $('#payNowInsufficient').on('click', function() {
                 const amount = $('#insufficientAmount').val();
 
@@ -465,108 +467,12 @@
                 }
 
                 $('#insufficientBalanceModal').modal('hide');
-                initiateRazorpayPayment(amount, true);
+                $('#topupAmount').val(amount);
+                if (typeof showLoader === 'function') {
+                    showLoader();
+                }
+                $('#topupForm').submit();
             });
-
-            function initiateRazorpayPayment(amount, isInsufficient = false) {
-                $.ajax({
-                    url: '{{ route('razorpay.create.order') }}',
-                    method: 'POST',
-                    data: {
-                        amount: amount,
-                        customerId: '{{ $wallet->m07_customer_id }}',
-                        _token: '{{ csrf_token() }}'
-                    },
-                    success: function(response) {
-                        if (response.success) {
-                            openRazorpay(response, isInsufficient);
-                        } else {
-                            Swal.fire({
-                                icon: 'error',
-                                title: 'Error',
-                                text: response.message || 'Failed to create payment order',
-                            });
-                        }
-                    },
-                    error: function() {
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'Error',
-                            text: 'Something went wrong. Please try again.',
-                        });
-                    }
-                });
-            }
-
-            function openRazorpay(orderData, isInsufficient) {
-                const options = {
-                    key: orderData.key,
-                    amount: orderData.amount,
-                    currency: 'INR',
-                    name: '{{ config('app.name') }}',
-                    description: 'Wallet Top-up',
-                    order_id: orderData.order_id,
-                    handler: function(response) {
-                        verifyPayment(response, isInsufficient);
-                    },
-                    prefill: {
-                        name: '{{ Session::get('name') ?? '' }}',
-                        email: '{{ Session::get('email') ?? '' }}',
-                        contact: '{{ Session::get('phone') ?? '' }}'
-                    },
-                    theme: {
-                        color: '#6576ff'
-                    },
-                    modal: {
-                        ondismiss: function() {
-                            $('#topupModal').modal('hide');
-                        }
-                    }
-                };
-
-                const rzp = new Razorpay(options);
-                rzp.open();
-            }
-
-            function verifyPayment(paymentResponse, isInsufficient) {
-                $.ajax({
-                    url: '{{ route('razorpay.verify.payment') }}',
-                    method: 'POST',
-                    data: {
-                        razorpay_payment_id: paymentResponse.razorpay_payment_id,
-                        razorpay_order_id: paymentResponse.razorpay_order_id,
-                        razorpay_signature: paymentResponse.razorpay_signature,
-                        _token: '{{ csrf_token() }}'
-                    },
-                    success: function(response) {
-                        $('#topupModal').modal('hide');
-
-                        if (response.success) {
-                            Swal.fire({
-                                icon: 'success',
-                                title: 'Payment Successful!',
-                                text: 'Your wallet has been topped up successfully.',
-                                confirmButtonText: 'OK'
-                            }).then(() => {
-                                window.location.reload();
-                            });
-                        } else {
-                            Swal.fire({
-                                icon: 'error',
-                                title: 'Payment Failed',
-                                text: response.message || 'Payment verification failed',
-                            });
-                        }
-                    },
-                    error: function() {
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'Error',
-                            text: 'Payment verification failed. Please contact support.',
-                        });
-                    }
-                });
-            }
 
             function showInsufficientBalanceModal(sampleId, requiredAmount, invoice, availableBalance) {
                 const shortage = requiredAmount - availableBalance;

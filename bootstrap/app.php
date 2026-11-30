@@ -18,6 +18,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'access_control' => AccessControl::class,
         ]);
+        $middleware->validateCsrfTokens(except: [
+            'payment/payu/*',
+            'wallet/payu/*',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

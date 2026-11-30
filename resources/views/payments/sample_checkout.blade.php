@@ -2,84 +2,49 @@
 
 @section('content')
 <div class="container mt-5">
-    <div class="card w-50 mx-auto">
-        <div class="card-header text-center bg-primary text-white">
-            <h4>Sample Registration Payment</h4>
+    <div class="card w-50 mx-auto shadow-sm">
+        <div class="card-header text-center bg-primary text-white py-3">
+            <h4 class="mb-0 text-white"><em class="icon ni ni-shield-check me-2"></em>Sample Registration Payment</h4>
         </div>
-        <div class="card-body text-center">
-            <p><strong>Customer:</strong> {{ $customer->m07_name }}</p>
-            <p><strong>Total Samples:</strong> {{ $samples->count() }}</p>
-            <h3 class="text-success mb-4">Total Amount: ₹{{ number_format($totalAmount, 2) }}</h3>
+        <div class="card-body p-4 text-center">
+            <div class="mb-3 text-start bg-light p-3 rounded">
+                <p class="mb-1"><strong>Customer:</strong> {{ $customer->m07_name ?? 'N/A' }}</p>
+                @if(!empty($customer->m07_email))
+                    <p class="mb-1"><strong>Email:</strong> {{ $customer->m07_email }}</p>
+                @endif
+                <p class="mb-0"><strong>Total Samples:</strong> {{ $samples->count() }}</p>
+            </div>
 
-            <button id="pay-btn" class="btn btn-lg btn-success w-100">Pay Now</button>
+            <h5 class="text-muted mb-1">Payable Amount</h5>
+            <h2 class="text-success fw-bold mb-4">₹{{ number_format($totalAmount, 2) }}</h2>
+
+            <form id="payuSampleForm" action="{{ route('payment.payu.sample.initiate') }}" method="POST">
+                @csrf
+                <input type="hidden" name="amount" value="{{ $totalAmount }}">
+                @foreach($samples as $sample)
+                    <input type="hidden" name="sampleIds[]" value="{{ $sample->tr04_sample_registration_id }}">
+                @endforeach
+
+                <button type="submit" id="payu-submit-btn" class="btn btn-lg btn-success w-100 py-2">
+                    <em class="icon ni ni-lock-alt me-1"></em> Pay ₹{{ number_format($totalAmount, 2) }} with PayU
+                </button>
+            </form>
+            
+            <div class="text-center mt-3">
+                <small class="text-muted"><em class="icon ni ni-shield"></em> Secured by PayU 256-bit SSL Encryption</small>
+            </div>
         </div>
     </div>
 </div>
 
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-document.getElementById('pay-btn').onclick = function(e){
-    e.preventDefault();
-    
-    // First, create the order
-    fetch("{{ route('payment.create_sample_order') }}", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-TOKEN": "{{ csrf_token() }}"
-        },
-        body: JSON.stringify({
-            amount: {{ $totalAmount }},
-            sampleIds: {!! json_encode($samples->pluck('tr04_sample_registration_id')) !!}
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            var options = {
-                "key": data.key,
-                "amount": data.amount,
-                "currency": "INR",
-                "name": "LIMS Portal",
-                "description": "Sample Registration Payment",
-                "order_id": data.order_id,
-                "handler": function (response){
-                    // Verify payment
-                    fetch("{{ route('payment.verify_sample') }}", {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            "X-CSRF-TOKEN": "{{ csrf_token() }}"
-                        },
-                        body: JSON.stringify({
-                            razorpay_payment_id: response.razorpay_payment_id,
-                            razorpay_order_id: response.razorpay_order_id,
-                            razorpay_signature: response.razorpay_signature
-                        })
-                    })
-                    .then(res => res.json())
-                    .then(verifyData => {
-                        if (verifyData.success) {
-                            alert("Payment Successful! Sample registered.");
-                            window.location.href = "{{ url('/') }}"; // Redirect to portal/home
-                        } else {
-                            alert("Payment Verification Failed.");
-                        }
-                    });
-                },
-                "prefill": {
-                    "name": "{{ $customer->m07_name }}",
-                },
-                "theme": {
-                    "color": "#3399cc"
-                }
-            };
-            var rzp1 = new Razorpay(options);
-            rzp1.open();
-        } else {
-            alert("Error generating payment order.");
+    document.getElementById('payuSampleForm').addEventListener('submit', function() {
+        var btn = document.getElementById('payu-submit-btn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Processing with PayU...';
+        if (typeof showLoader === 'function') {
+            showLoader();
         }
     });
-};
 </script>
 @endsection

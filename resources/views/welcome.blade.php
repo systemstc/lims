@@ -1510,7 +1510,7 @@
                                 </div>
                             </div>
                             <p class="small text-muted mb-0">
-                                Generated PDF test reports embed a verifiable cryptographic QR code and NABL accreditation symbol. Automated invoicing and Razorpay gateway integration enable effortless online payments.
+                                Generated PDF test reports embed a verifiable cryptographic QR code and NABL accreditation symbol. Automated invoicing and PayU gateway integration enable effortless online payments.
                             </p>
                         </div>
                     </div>
