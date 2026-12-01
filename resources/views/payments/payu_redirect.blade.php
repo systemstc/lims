@@ -109,6 +109,16 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            var txnid = @json($params['txnid'] ?? '');
+            var storageKey = txnid ? ('payu_submitted_' + txnid) : null;
+
+            if (storageKey && sessionStorage.getItem(storageKey)) {
+                history.back();
+                return;
+            }
+            if (storageKey) {
+                sessionStorage.setItem(storageKey, '1');
+            }
             document.getElementById('payuRedirectForm').submit();
         });
     </script>

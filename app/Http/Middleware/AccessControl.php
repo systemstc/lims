@@ -146,6 +146,7 @@ class AccessControl
             'payment.sample_checkout',
             'payment.payu.sample.initiate',
             'payment.payu.sample.response',
+            'samples.send_payment_link',
             'wallet.payu.initiate',
             'payment.payu.wallet.response',
             'payment.payu.webhook',

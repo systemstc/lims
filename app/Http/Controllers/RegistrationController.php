@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\SamplePaymentLinkMail;
 use App\Mail\SampleRegisteredMail;
 use App\Models\Accreditation;
 use App\Models\Customer;
@@ -10,7 +11,9 @@ use App\Models\Department;
 use App\Models\Group;
 use App\Models\LabSample;
 use App\Models\Package;
+use App\Models\PaymentLink;
 use App\Models\Sample;
+use Illuminate\Support\Str;
 use App\Models\SampleRegistration;
 use App\Models\SampleTest;
 use App\Models\Standard;
@@ -65,19 +68,46 @@ class RegistrationController extends Controller
                 "tests.*.test_id" => "required|exists:m12_tests,m12_test_id",
                 "tests.*.test_number" => "required|exists:m12_tests,m12_test_number",
                 "tests.*.standard_id" => "nullable|exists:m15_standards,m15_standard_id",
+                "payment_option" => "nullable|in:instant,later",
+                "payer_email" => "nullable|email|max:191",
             ]);
 
+            $wantsJson = $request->expectsJson() || $request->ajax();
+
             if ($validator->fails()) {
-                // dd($validator);
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $validator->errors()->first(),
+                        'errors' => $validator->errors(),
+                    ], 422);
+                }
                 return redirect()->back()->withErrors($validator)->withInput();
             }
+
+            $isNonCommercial = $request->commercial_type == 2;
+            $paymentOption = $request->input('payment_option', 'instant');
+            $payerEmail = trim((string) $request->input('payer_email', ''));
+
+            if (!$isNonCommercial && $paymentOption === 'later' && !filter_var($payerEmail, FILTER_VALIDATE_EMAIL)) {
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Please provide a valid payer email address to send the 7-day payment link.',
+                        'errors' => ['payer_email' => ['Please provide a valid payer email address.']],
+                    ], 422);
+                }
+                return redirect()->back()
+                    ->withErrors(['payer_email' => 'Please provide a valid payer email address to send the 7-day payment link.'])
+                    ->withInput();
+            }
+
             DB::beginTransaction();
             try {
                 $numSamples = $request->txt_number_of_samples != '' ? (int)$request->txt_number_of_samples : 1;
                 $totalCharges = (float)$request->txt_total_charges;
-                $isNonCommercial = $request->commercial_type == 2;
 
-                // 1. Identify which customer is paying to check wallet balance upfront
+                // 1. Identify which customer is paying
                 $paymentBy = strtolower($request->txt_payment_by);
                 $payingCustomerId = null;
                 switch ($paymentBy) {
@@ -99,23 +129,7 @@ class RegistrationController extends Controller
                     throw new \Exception('Paying customer not selected');
                 }
 
-                // 2. Upfront Wallet Balance Check
                 $payingCustomer = Customer::find($payingCustomerId);
-                $hasWallet = !empty($payingCustomer->m07_email) || !empty($payingCustomer->m07_phone);
-
-                if ($hasWallet) {
-                    $wallet = Wallet::where('m07_customer_id', $payingCustomerId)->lockForUpdate()->first();
-                    if (!$wallet) {
-                        throw new \Exception('Wallet not found for the selected paying customer.');
-                    }
-
-                    $availableBalance = $wallet->tr02_balance - $wallet->tr02_hold_amount;
-                    // if (!$isNonCommercial && $availableBalance < $totalCharges) {
-                    //     throw new \Exception('Insufficient wallet balance. Available: ' . number_format($availableBalance, 2) . ', Required: ' . number_format($totalCharges, 2));
-                    // }
-                } else {
-                    $wallet = null;
-                }
 
                 $registrations = [];
                 // 3. Loop to register each sample
@@ -253,7 +267,7 @@ class RegistrationController extends Controller
                         ]);
                     }
 
-                    // Wallet Hold Transaction (Unit basis)
+                    // Payment Status Setup (Unit basis)
                     if (!$isNonCommercial) {
                         if ($request->input('manual_payment_action') === 'done') {
                             $registration->update([
@@ -271,53 +285,150 @@ class RegistrationController extends Controller
                                 'tr02_type' => 'MANUAL',
                                 'tr02_payment_verified_at' => now(),
                             ]);
-                        } elseif ($request->input('manual_payment_action') === 'pending') {
+                        } else {
                             $registration->update([
                                 'tr04_progress' => 'PENDING_PAYMENT',
                                 'tr04_payment_status' => 'PENDING'
                             ]);
-                        } elseif ($hasWallet) {
-                            $unitTotal = $totalCharges / $numSamples;
-                            $invoiceNumber = 'INV-' . $registration->tr04_reference_id;
-                            $holdResult = $this->createHoldTransaction($payingCustomerId, $registration->tr04_reference_id, $registration->tr04_sample_registration_id, $unitTotal, $invoiceNumber);
-                            if ($holdResult['success']) {
-                                $registration->update(['tr03_hold_transaction_id' => $holdResult['transaction_id']]);
-                            } else {
-                                throw new \Exception('Wallet Hold Failed for sample ' . ($i+1) . ': ' . $holdResult['message']);
-                            }
-                        } else {
-                            $registration->update(['tr04_progress' => 'PENDING_PAYMENT']);
                         }
                     }
 
                     $registrations[] = $registration;
                 }
 
-                // Send mail for the first one manually or all? Usually one per registration.
-                $customer = Customer::find($payingCustomerId);
-                foreach($registrations as $reg) {
-                    try {
-                        Mail::to($customer->m07_email)->send(new SampleRegisteredMail($reg));
-                    } catch(\Exception $e) {
-                        Log::error("Mail fail for reg: " . $reg->tr04_reference_id);
+                $registrationIds = array_map(fn($r) => $r->tr04_sample_registration_id, $registrations);
+                $sampleReferences = array_map(fn($r) => $r->tr04_reference_id, $registrations);
+                $customer = $payingCustomer ?: Customer::find($payingCustomerId);
+
+                if ($isNonCommercial || $request->input('manual_payment_action') === 'done') {
+                    if (!empty($customer?->m07_email)) {
+                        foreach ($registrations as $reg) {
+                            try {
+                                Mail::to($customer->m07_email)->send(new SampleRegisteredMail($reg));
+                            } catch (\Exception $e) {
+                                Log::error("Mail fail for reg: " . $reg->tr04_reference_id . ' - ' . $e->getMessage());
+                            }
+                        }
                     }
+
+                    DB::commit();
+                    Session::forget('last_sample_image');
+                    $resultPayload = [
+                        'success' => true,
+                        'mode' => $isNonCommercial ? 'non_commercial' : 'manual',
+                        'sample_references' => $sampleReferences,
+                        'sample_ids' => $registrationIds,
+                        'payment_reference' => $isNonCommercial ? 'Not Applicable' : ('MANUAL-' . $registrations[0]->tr04_reference_id),
+                        'amount' => $isNonCommercial ? 0 : round((float) collect($registrations)->sum('tr04_total_charges'), 2),
+                        'message' => 'Sample(s) Registered Successfully!',
+                    ];
+
+                    if ($wantsJson) {
+                        return response()->json($resultPayload);
+                    }
+
+                    Session::flash('type', 'success');
+                    Session::flash('message', 'Sample(s) Registered Successfully!');
+                    Session::flash('registration_id', $registrations[0]->tr04_reference_id);
+                    Session::flash('registration_payment_result', $resultPayload);
+                    return redirect()->back();
+                }
+
+                if ($paymentOption === 'later') {
+                    $batchTotalAmount = round((float) collect($registrations)->sum('tr04_total_charges'), 2);
+                    $paymentRefNo = 'PLK-' . date('YmdHis') . '-' . mt_rand(100, 999);
+                    $paymentLink = PaymentLink::create([
+                        'tr06_token' => Str::random(64),
+                        'tr06_reference_no' => $paymentRefNo,
+                        'm07_customer_id' => $payingCustomerId,
+                        'tr06_sample_ids' => $registrationIds,
+                        'tr06_payer_email' => $payerEmail,
+                        'tr06_amount' => $batchTotalAmount,
+                        'tr06_status' => 'ACTIVE',
+                        'tr06_created_by' => Session::get('user_id'),
+                        'tr06_expires_at' => now()->addDays(7),
+                        'tr06_sent_at' => now(),
+                    ]);
+
+                    DB::commit();
+                    Session::forget('last_sample_image');
+
+                    $paymentUrl = route('payment.link.show', ['token' => $paymentLink->tr06_token]);
+                    $mailSent = true;
+                    try {
+                        Mail::to($payerEmail)->send(new SamplePaymentLinkMail($paymentLink, $registrations, $customer, $paymentUrl));
+                    } catch (\Throwable $e) {
+                        $mailSent = false;
+                        Log::error('Failed sending sample payment link email to ' . $payerEmail . ': ' . $e->getMessage());
+                    }
+
+                    $laterMessage = $mailSent
+                        ? "Sample(s) registered with Pending Payment! A 7-day payment link has been sent to {$payerEmail}."
+                        : "Sample(s) registered and payment link generated (expires in 7 days), though email delivery to {$payerEmail} could not be confirmed.";
+
+                    $resultPayload = [
+                        'success' => true,
+                        'mode' => 'later',
+                        'sample_references' => $sampleReferences,
+                        'sample_ids' => $registrationIds,
+                        'payment_reference' => $paymentRefNo,
+                        'payer_email' => $payerEmail,
+                        'amount' => $batchTotalAmount,
+                        'expires_at' => $paymentLink->tr06_expires_at->format('d M Y, h:i A'),
+                        'payment_url' => $paymentUrl,
+                        'mail_sent' => $mailSent,
+                        'message' => $laterMessage,
+                    ];
+
+                    if ($wantsJson) {
+                        return response()->json($resultPayload);
+                    }
+
+                    Session::flash('type', $mailSent ? 'success' : 'warning');
+                    Session::flash('message', $laterMessage);
+                    Session::flash('registration_id', $registrations[0]->tr04_reference_id);
+                    Session::flash('registration_payment_result', $resultPayload);
+                    return redirect()->back();
                 }
 
                 DB::commit();
                 Session::forget('last_sample_image');
-                Session::flash('type', 'success');
-                Session::flash('message', 'Sample(s) Registered Successfully!');
-                Session::flash('registration_id', $registrations[0]->tr04_reference_id);
 
-                if (!$isNonCommercial && !$hasWallet && empty($request->input('manual_payment_action'))) {
-                    $registrationIds = array_map(function($r) { return $r->tr04_sample_registration_id; }, $registrations);
-                    return redirect()->route('payment.sample_checkout', ['ids' => implode(',', $registrationIds)]);
+                $launch = app(PayUController::class)->prepareSamplePayuTransaction(
+                    collect($registrations),
+                    $customer,
+                    null,
+                    null,
+                    null,
+                    'register_sample'
+                );
+
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => true,
+                        'mode' => 'instant',
+                        'sample_references' => $sampleReferences,
+                        'sample_ids' => $registrationIds,
+                        'payment_reference' => $launch['params']['txnid'],
+                        'payu_action' => $launch['action'],
+                        'payu_params' => $launch['params'],
+                    ]);
                 }
 
-                return redirect()->back();
+                return view('payments.payu_redirect', [
+                    'action' => $launch['action'],
+                    'params' => $launch['params'],
+                    'title' => 'Sample Registration Payment',
+                ]);
             } catch (\Exception $e) {
                 DB::rollBack();
                 Log::error('Sample Registration Error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+                if ($wantsJson) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Sample Registration Failed: ' . $e->getMessage(),
+                    ], 500);
+                }
                 Session::flash('type', 'error');
                 Session::flash('message', 'Sample Registration Failed: ' . $e->getMessage());
                 return redirect()->back()->withInput();
@@ -856,6 +967,26 @@ class RegistrationController extends Controller
                             <em class="icon ni ni-files"></em><span>Invoice All</span>
                         </a>
                     </li>';
+                        // Instant Payment / Send 7-day Payment Link for Pending Samples
+                        if (
+                            strtoupper((string) ($row->tr04_payment_status ?? 'PENDING')) !== 'PAID'
+                            && strtoupper((string) ($row->tr04_payment_status ?? '')) !== 'NOT_APPLICABLE'
+                        ) {
+                            $payingId = $this->resolvePayingCustomerIdFromSample($row);
+                            $payingCust = $payingId ? Customer::find($payingId) : $row->customer;
+                            $defaultEmail = e($payingCust?->m07_email ?? '');
+                            $actions .= '<li>
+                                <a href="' . route('payment.sample_checkout', ['ids' => $row->tr04_sample_registration_id]) . '" class="text-success fw-bold">
+                                    <em class="icon ni ni-cc-alt2"></em><span>Pay Now (PayU)</span>
+                                </a>
+                            </li>';
+                            $actions .= '<li>
+                                <a href="#" class="send-payment-link-btn text-primary" data-id="' . $row->tr04_sample_registration_id . '" data-ref="' . e($row->tr04_reference_id) . '" data-email="' . $defaultEmail . '" data-amount="' . number_format((float) ($row->tr04_total_charges ?? 0), 2) . '">
+                                    <em class="icon ni ni-mail"></em><span>Send Payment Link</span>
+                                </a>
+                            </li>';
+                        }
+
                         // Upgrade to Tatkal (conditional)
                         if ($row->tr04_sample_type !== 'Tatkal' && $row->tr04_progress === 'REGISTERED') {
                             $actions .= '<li>
@@ -905,6 +1036,91 @@ class RegistrationController extends Controller
                 ->make(true);
         }
         return view('registration.view_registered_samples');
+    }
+
+    /**
+     * Resolve the paying customer ID for a sample registration based on tr04_payment_by
+     */
+    private function resolvePayingCustomerIdFromSample(SampleRegistration $sample): ?int
+    {
+        return match (strtolower((string) ($sample->tr04_payment_by ?? 'first_party'))) {
+            'second_party' => $sample->m07_buyer_id ? (int) $sample->m07_buyer_id : (int) $sample->m07_customer_id,
+            'third_party' => $sample->m07_third_party_id ? (int) $sample->m07_third_party_id : (int) $sample->m07_customer_id,
+            'cha' => $sample->m07_cha_id ? (int) $sample->m07_cha_id : (int) $sample->m07_customer_id,
+            default => $sample->m07_customer_id ? (int) $sample->m07_customer_id : null,
+        };
+    }
+
+    /**
+     * Generate and email a 7-day expiring PayU payment link for an unpaid registered sample
+     */
+    public function sendSamplePaymentLink(Request $request, $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'payer_email' => 'required|email|max:191',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $requestedIds = $request->filled('sample_ids')
+            ? array_values(array_filter(array_map('intval', is_array($request->input('sample_ids')) ? $request->input('sample_ids') : explode(',', (string) $request->input('sample_ids')))))
+            : [(int) $id];
+
+        $samples = SampleRegistration::whereIn('tr04_sample_registration_id', $requestedIds)->get();
+        $sample = $samples->first();
+        if (!$sample) {
+            return response()->json(['status' => 'error', 'message' => 'Sample not found.'], 404);
+        }
+
+        $unpaidSamples = $samples->filter(fn($s) => !in_array(strtoupper((string) $s->tr04_payment_status), ['PAID', 'NOT_APPLICABLE'], true));
+        if ($unpaidSamples->isEmpty()) {
+            return response()->json(['status' => 'error', 'message' => 'This sample does not require payment.'], 400);
+        }
+
+        $payingCustomerId = $this->resolvePayingCustomerIdFromSample($sample);
+        $customer = $payingCustomerId ? Customer::find($payingCustomerId) : $sample->customer;
+        $payerEmail = trim((string) $request->input('payer_email'));
+        $paymentRefNo = 'PLK-' . date('YmdHis') . '-' . mt_rand(100, 999);
+
+        $paymentLink = PaymentLink::create([
+            'tr06_token' => Str::random(64),
+            'tr06_reference_no' => $paymentRefNo,
+            'm07_customer_id' => $payingCustomerId,
+            'tr06_sample_ids' => $unpaidSamples->pluck('tr04_sample_registration_id')->map(fn($sid) => (int) $sid)->values()->all(),
+            'tr06_payer_email' => $payerEmail,
+            'tr06_amount' => round((float) $unpaidSamples->sum('tr04_total_charges'), 2),
+            'tr06_status' => 'ACTIVE',
+            'tr06_created_by' => Session::get('user_id'),
+            'tr06_expires_at' => now()->addDays(7),
+            'tr06_sent_at' => now(),
+        ]);
+
+        $paymentUrl = route('payment.link.show', ['token' => $paymentLink->tr06_token]);
+
+        try {
+            Mail::to($payerEmail)->send(new SamplePaymentLinkMail($paymentLink, $unpaidSamples, $customer, $paymentUrl));
+            return response()->json([
+                'status' => 'success',
+                'message' => "Payment link sent to {$payerEmail} (valid until {$paymentLink->tr06_expires_at->format('d M Y, h:i A')}).",
+                'payment_reference' => $paymentRefNo,
+                'payment_url' => $paymentUrl,
+                'expires_at' => $paymentLink->tr06_expires_at->format('d M Y, h:i A'),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Manual payment link email failed: ' . $e->getMessage());
+            return response()->json([
+                'status' => 'warning',
+                'message' => "Payment link generated, though email sending failed. You can copy and share the link directly.",
+                'payment_reference' => $paymentRefNo,
+                'payment_url' => $paymentUrl,
+                'expires_at' => $paymentLink->tr06_expires_at->format('d M Y, h:i A'),
+            ]);
+        }
     }
 
     public function showSampleDetails($id)

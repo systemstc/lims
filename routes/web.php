@@ -91,7 +91,6 @@ Route::middleware(['access_control'])->group(function () {
 
     Route::get('payment/sample-checkout', [PayUController::class, 'sampleCheckout'])->name('payment.sample_checkout');
     Route::post('payment/payu/sample-initiate', [PayUController::class, 'initiateSamplePayment'])->name('payment.payu.sample.initiate');
-    Route::match(['get', 'post'], 'payment/payu/sample-response', [PayUController::class, 'handleSampleResponse'])->name('payment.payu.sample.response');
 
     Route::get('/search-names', [SampleController::class, 'searchNames'])->name('search.names');
 
@@ -194,6 +193,7 @@ Route::middleware(['access_control'])->group(function () {
     //Sample Registration
     Route::match(['get', 'post'], 'sample-registration', [RegistrationController::class, 'preRegistration'])->name('register_sample');
     Route::get('registered-samples', [RegistrationController::class, 'viewRegSamples'])->name('view_registered_samples');
+    Route::post('samples/{id}/send-payment-link', [RegistrationController::class, 'sendSamplePaymentLink'])->name('samples.send_payment_link');
 
     // Blank Registration
     Route::match(['get', 'post'], 'blank-registration', [RegistrationController::class, 'blankRegistration'])->name('blank_registration');
@@ -465,9 +465,28 @@ Route::get('/wallet/statement', [WalletController::class, 'downloadStatement'])-
 Route::get('/payment/checkout', function () {
     return view('payments.payment');
 })->name('payment.checkout');
+$payuStatelessMiddleware = [
+    \Illuminate\Cookie\Middleware\EncryptCookies::class,
+    \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+    \Illuminate\Session\Middleware\StartSession::class,
+    \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+    \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class,
+];
+
 Route::post('/wallet/payu/initiate', [PayUController::class, 'initiateWalletTopup'])->name('wallet.payu.initiate');
-Route::match(['get', 'post'], '/wallet/payu/response', [PayUController::class, 'handleWalletResponse'])->name('payment.payu.wallet.response');
-Route::post('/payment/payu/webhook', [PayUController::class, 'handleWebhook'])->name('payment.payu.webhook');
+Route::match(['get', 'post'], '/wallet/payu/response', [PayUController::class, 'handleWalletResponse'])
+    ->withoutMiddleware($payuStatelessMiddleware)
+    ->name('payment.payu.wallet.response');
+Route::match(['get', 'post'], '/payment/payu/sample-response', [PayUController::class, 'handleSampleResponse'])
+    ->withoutMiddleware($payuStatelessMiddleware)
+    ->name('payment.payu.sample.response');
+Route::get('/payment/payu/complete', [PayUController::class, 'completeRedirect'])->name('payment.payu.complete');
+Route::get('/payment/link/{token}', [PayUController::class, 'showPaymentLink'])->name('payment.link.show');
+Route::post('/payment/link/{token}/initiate', [PayUController::class, 'initiateLinkPayment'])->name('payment.link.initiate');
+Route::post('/payment/payu/webhook', [PayUController::class, 'handleWebhook'])
+    ->withoutMiddleware($payuStatelessMiddleware)
+    ->name('payment.payu.webhook');
 
 
 Route::get('/get-all-samples-data', [AllottmentController::class, 'getAllSamplesData'])->name('get_all_samples_data');

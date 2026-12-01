@@ -12,7 +12,8 @@
                 @if(!empty($customer->m07_email))
                     <p class="mb-1"><strong>Email:</strong> {{ $customer->m07_email }}</p>
                 @endif
-                <p class="mb-0"><strong>Total Samples:</strong> {{ $samples->count() }}</p>
+                <p class="mb-1"><strong>Total Samples:</strong> {{ $samples->count() }}</p>
+                <p class="mb-0"><strong>Sample Reference(s):</strong> {{ $samples->pluck('tr04_reference_id')->filter()->implode(', ') ?: 'N/A' }}</p>
             </div>
 
             <h5 class="text-muted mb-1">Payable Amount</h5>
@@ -38,12 +39,32 @@
 </div>
 
 <script>
-    document.getElementById('payuSampleForm').addEventListener('submit', function() {
-        var btn = document.getElementById('payu-submit-btn');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Processing with PayU...';
+    var sampleForm = document.getElementById('payuSampleForm');
+    var submitBtn = document.getElementById('payu-submit-btn');
+    var defaultBtnHtml = submitBtn.innerHTML;
+    var isSampleSubmitting = false;
+
+    sampleForm.addEventListener('submit', function(e) {
+        if (isSampleSubmitting) {
+            e.preventDefault();
+            return;
+        }
+        isSampleSubmitting = true;
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Processing with PayU...';
         if (typeof showLoader === 'function') {
             showLoader();
+        }
+    });
+
+    window.addEventListener('pageshow', function(event) {
+        if (event.persisted || isSampleSubmitting) {
+            isSampleSubmitting = false;
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = defaultBtnHtml;
+            if (typeof hideLoader === 'function') {
+                hideLoader();
+            }
         }
     });
 </script>

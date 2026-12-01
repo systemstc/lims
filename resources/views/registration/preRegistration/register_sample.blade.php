@@ -823,22 +823,184 @@
 </div>
 
 
-<!-- Payment QR Modal -->
-<div class="modal fade" id="paymentQRModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Payment Required</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<!-- Payment Option Decision Modal -->
+<div class="modal fade" id="registrationPaymentModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-md">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title text-white">
+                    <em class="icon ni ni-credit-card me-1"></em> Select Payment Option
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body text-center">
-                <p>The selected customer lacks sufficient contact details (email/mobile). Please scan the QR code to complete the payment.</p>
-                <!-- Placeholder for actual QR code -->
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=Payment" alt="QR Code" class="mb-3">
-                <div class="d-flex justify-content-center mt-3" style="gap: 10px;">
-                    <button type="button" class="btn btn-success" id="btnMarkPaymentDone">Mark Payment Done</button>
-                    <button type="button" class="btn btn-warning" id="btnPaymentPending">Register as Payment Pending</button>
+            <div class="modal-body p-4">
+                <div class="bg-light rounded p-3 mb-3 border">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Paying Customer:</span>
+                        <strong id="modalPayCustomer">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">No. of Samples:</span>
+                        <strong id="modalPaySamplesCount">1</strong>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Total Payable (Incl. GST):</span>
+                        <strong class="text-success fs-16px" id="modalPayAmount">₹0.00</strong>
+                    </div>
                 </div>
+
+                <label class="form-label fw-bold mb-2">Choose how you want to complete payment:</label>
+                <div class="row g-3 mb-3">
+                    <div class="col-sm-6">
+                        <div class="border rounded p-3 h-100 payment-choice-card" id="cardChoiceInstant" style="cursor:pointer;">
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="modal_payment_instant" name="modal_payment_option" value="instant">
+                                <label class="custom-control-label" for="modal_payment_instant" style="cursor:pointer;">
+                                    <strong class="d-block">Instant Payment</strong>
+                                    <small class="text-muted">Pay immediately now via PayU</small>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="border rounded p-3 h-100 payment-choice-card" id="cardChoiceLater" style="cursor:pointer;">
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="modal_payment_later" name="modal_payment_option" value="later">
+                                <label class="custom-control-label" for="modal_payment_later" style="cursor:pointer;">
+                                    <strong class="d-block">Pay Later</strong>
+                                    <small class="text-muted">Email 7-day payment link</small>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Shown after selecting Instant Payment -->
+                <div id="modalInstantPanel" style="display:none;" class="border-top pt-3 mt-2">
+                    <div class="alert alert-info py-2 mb-3">
+                        <small>You will be redirected to PayU secure checkout (UPI / Cards / Net Banking) and returned here upon completion.</small>
+                    </div>
+                    <button type="button" class="btn btn-success w-100 py-2 fw-bold no-loader" id="btnConfirmInstantPay">
+                        <em class="icon ni ni-lock-alt me-1"></em> Proceed to PayU Payment (<span id="btnInstantAmountLabel">₹0.00</span>)
+                    </button>
+                </div>
+
+                <!-- Shown after selecting Pay Later -->
+                <div id="modalLaterPanel" style="display:none;" class="border-top pt-3 mt-2">
+                    <div class="form-group mb-3">
+                        <label class="form-label fw-bold" for="modal_payer_email">Payer Email Address <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control" id="modal_payer_email" placeholder="Enter payer email (payment link expires in 7 days)" autocomplete="email">
+                        <small class="form-text text-muted">A secure PayU payment link valid for <strong>7 days</strong> will be emailed to this address.</small>
+                    </div>
+                    <button type="button" class="btn btn-primary w-100 py-2 fw-bold no-loader" id="btnConfirmLaterPay">
+                        <em class="icon ni ni-mail me-1"></em> Register & Send 7-Day Payment Link
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Registration & Payment Success Modal -->
+<div class="modal fade" id="registrationSuccessModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-md">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title text-white">
+                    <em class="icon ni ni-check-circle me-1"></em> <span id="successModalTitle">Registration Successful</span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="text-center mb-3">
+                    <em class="icon ni ni-check-circle-fill text-success" style="font-size: 48px;"></em>
+                    <p class="mt-2 mb-0 text-muted" id="successModalSubtitle">Your sample registration has been completed.</p>
+                </div>
+
+                <div class="bg-light rounded p-3 border mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="text-muted">Sample Reference No:</span>
+                        <strong class="text-primary fs-15px" id="successSampleRef">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="text-muted">Payment Reference No:</span>
+                        <strong class="text-dark fs-15px" id="successPaymentRef">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-2" id="successAmountRow">
+                        <span class="text-muted">Amount:</span>
+                        <strong class="text-success" id="successAmountVal">₹0.00</strong>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-muted">Status:</span>
+                        <span class="badge bg-success" id="successStatusBadge">PAID</span>
+                    </div>
+                    <div class="mt-2 pt-2 border-top small text-muted" id="successExtraRow" style="display:none;"></div>
+                </div>
+
+                <div id="successLinkCopyBox" style="display:none;" class="mb-2">
+                    <label class="form-label small fw-bold mb-1">7-Day Payment Link:</label>
+                    <div class="input-group input-group-sm">
+                        <input type="text" class="form-control" id="successPaymentLinkUrl" readonly>
+                        <button type="button" class="btn btn-outline-primary no-loader" id="btnCopySuccessLink">Copy</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <a href="{{ route('view_registered_samples') }}" class="btn btn-outline-secondary btn-sm">View Registered Samples</a>
+                <button type="button" class="btn btn-success btn-sm" id="btnSuccessModalDone">Register Another Sample</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Payment Incomplete / Retry Modal (when PayU Instant checkout fails or is cancelled) -->
+<div class="modal fade" id="registrationRetryModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-md">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title text-dark">
+                    <em class="icon ni ni-alert-circle me-1"></em> Payment Pending — Action Required
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="text-danger mb-3" id="retryErrorMessage">Payment was cancelled or could not be verified.</p>
+                <div class="bg-light rounded p-3 border mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Sample Reference No:</span>
+                        <strong class="text-primary" id="retrySampleRef">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Payment Reference No:</span>
+                        <strong id="retryPaymentRef">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Payable Amount:</span>
+                        <strong class="text-success" id="retryAmountVal">₹0.00</strong>
+                    </div>
+                </div>
+
+                <form method="POST" action="{{ route('payment.payu.sample.initiate') }}" id="retryPayuForm" class="mb-3">
+                    @csrf
+                    <input type="hidden" name="amount" id="retryPayuAmount" value="">
+                    <input type="hidden" name="sampleIds" id="retryPayuSampleIds" value="">
+                    <input type="hidden" name="origin_flow" value="register_sample">
+                    <button type="submit" class="btn btn-success w-100 fw-bold">
+                        <em class="icon ni ni-cc-alt2 me-1"></em> Retry Instant Payment via PayU
+                    </button>
+                </form>
+
+                <div class="border-top pt-3">
+                    <label class="form-label small fw-bold mb-1" for="retryPayerEmail">Or send a 7-day payment link via email:</label>
+                    <div class="input-group input-group-sm">
+                        <input type="email" class="form-control" id="retryPayerEmail" placeholder="Enter payer email">
+                        <button type="button" class="btn btn-primary no-loader" id="btnRetrySendLink">Send 7-Day Link</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <a href="{{ route('view_registered_samples') }}" class="btn btn-outline-secondary btn-sm">View Registered Samples</a>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
@@ -1232,8 +1394,8 @@ aria-hidden="true">
             }
         }, 300);
 
-        // SweetAlert for Registration Success
-        @if(Session::has('registration_id'))
+        // Success / Retry modals handled by bottom script using registration_payment_result
+        @if(!Session::has('registration_payment_result') && Session::has('registration_id'))
             Swal.fire({
                 title: "Success!",
                 text: "Sample Registered Successfully! Registration ID: {{ Session::get('registration_id') }}",
@@ -3065,57 +3227,331 @@ window.showNotification = function(message, type = 'info') {
     $(document).ready(function() {
         const form = document.getElementById('wizard-01');
         const originalSubmit = form.submit;
+        let allowDirectSubmit = false;
+        let isProcessingPayment = false;
 
-        function checkPaymentAndSubmit() {
-            let currentAction = new URL(form.action);
-            if (currentAction.searchParams.has('manual_payment_action')) {
-                return true;
+        function resetWizardFinishState() {
+            const $form = $('#wizard-01');
+            $form.removeAttr('data-is-submitting');
+            const $finishBtn = $form.find('a[href="#finish"]');
+            if ($finishBtn.length) {
+                const origText = $finishBtn.data('original-text') || 'Submit';
+                $finishBtn.removeClass('disabled processing').html(origText).off('click.lock');
+            }
+            if (typeof hideLoader === 'function') {
+                hideLoader(true);
+            }
+        }
+
+        function getSelectedPayingPartyName() {
+            const paymentBy = $('input[name="txt_payment_by"]:checked').val();
+            if (paymentBy === 'second_party') return ($('#txt_buyer_name').val() || 'Buyer').trim();
+            if (paymentBy === 'third_party') return ($('#txt_third_party').val() || 'Third Party').trim();
+            if (paymentBy === 'cha') return ($('#txt_cha').val() || 'CHA').trim();
+            return ($('#txt_customer_name').val() || 'Customer').trim();
+        }
+
+        function getSelectedPayingPartyEmail() {
+            const paymentBy = $('input[name="txt_payment_by"]:checked').val();
+            let rawEmail = '';
+            if (paymentBy === 'first_party') rawEmail = $('#party-email').text();
+            else if (paymentBy === 'second_party') rawEmail = $('#buyer-email').text();
+            else if (paymentBy === 'third_party') rawEmail = $('#third-email').text();
+            else if (paymentBy === 'cha') rawEmail = $('#cha-email').text();
+
+            const cleaned = (rawEmail || '').replace('Email:', '').trim();
+            if (!cleaned || cleaned.toUpperCase() === 'N/A' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+                return '';
+            }
+            return cleaned;
+        }
+
+        function openPaymentDecisionModal() {
+            const customerName = getSelectedPayingPartyName();
+            const numSamples = parseInt($('#txt_number_of_samples').val(), 10) || 1;
+            const totalAmount = parseFloat($('#txt_total_charges').val() || '0') || 0;
+
+            $('#modalPayCustomer').text(customerName || 'Customer');
+            $('#modalPaySamplesCount').text(numSamples);
+            $('#modalPayAmount').text('₹' + totalAmount.toFixed(2));
+            $('#btnInstantAmountLabel').text('₹' + totalAmount.toFixed(2));
+
+            $('input[name="modal_payment_option"]').prop('checked', false);
+            $('.payment-choice-card').removeClass('border-primary bg-light');
+            $('#modalInstantPanel').hide();
+            $('#modalLaterPanel').hide();
+
+            const suggestedEmail = getSelectedPayingPartyEmail();
+            $('#modal_payer_email').val(suggestedEmail).data('manual', false);
+
+            $('#registrationPaymentModal').modal('show');
+        }
+
+        function showRegistrationSuccessModal(data) {
+            const sampleRefs = Array.isArray(data.sample_references)
+                ? data.sample_references.join(', ')
+                : (data.sample_references || '-');
+            const payRef = data.payment_reference || 'Not Applicable';
+            const mode = data.mode || 'instant';
+            const amount = parseFloat(data.amount || 0);
+
+            $('#successSampleRef').text(sampleRefs);
+            $('#successPaymentRef').text(payRef);
+
+            if (mode === 'non_commercial') {
+                $('#successModalTitle').text('Sample Registered Successfully');
+                $('#successModalSubtitle').text('Non-Commercial sample has been registered.');
+                $('#successAmountRow').hide();
+                $('#successStatusBadge').removeClass().addClass('badge bg-secondary').text('NOT APPLICABLE');
+                $('#successExtraRow').hide();
+                $('#successLinkCopyBox').hide();
+            } else if (mode === 'later') {
+                const emailSent = data.mail_sent !== false;
+                $('#successModalTitle').text(emailSent ? 'Sample Registered & Payment Link Sent' : 'Sample Registered (Email Not Sent)');
+                $('#successModalSubtitle').text(
+                    emailSent
+                        ? 'Sample is registered with Pending Payment and a 7-day payment link has been sent.'
+                        : 'Sample is registered with Pending Payment, but the email could not be delivered. Please share the payment link below.'
+                );
+                $('#successAmountRow').show();
+                $('#successAmountVal').text('₹' + amount.toFixed(2));
+                $('#successStatusBadge')
+                    .removeClass()
+                    .addClass(emailSent ? 'badge bg-warning text-dark' : 'badge bg-danger')
+                    .text(emailSent ? '7-DAY LINK SENT' : 'EMAIL FAILED');
+                $('#successExtraRow')
+                    .html(
+                        emailSent
+                            ? `Email sent to <strong>${$('<div>').text(data.payer_email || '').html()}</strong> • Valid until <strong>${$('<div>').text(data.expires_at || '').html()}</strong>`
+                            : `Email failed for <strong>${$('<div>').text(data.payer_email || '').html()}</strong> • Link valid until <strong>${$('<div>').text(data.expires_at || '').html()}</strong>`
+                    )
+                    .show();
+                if (data.payment_url) {
+                    $('#successPaymentLinkUrl').val(data.payment_url);
+                    $('#successLinkCopyBox').show();
+                } else {
+                    $('#successLinkCopyBox').hide();
+                }
+            } else {
+                $('#successModalTitle').text('Registration & Payment Successful');
+                $('#successModalSubtitle').text('Payment has been verified and sample registration is confirmed.');
+                $('#successAmountRow').show();
+                $('#successAmountVal').text('₹' + amount.toFixed(2));
+                $('#successStatusBadge').removeClass().addClass('badge bg-success').text('PAID & REGISTERED');
+                $('#successExtraRow').hide();
+                $('#successLinkCopyBox').hide();
             }
 
-            let isNonCommercial = $('input[name="commercial_type"]:checked').val() == '2';
+            $('#registrationSuccessModal').modal('show');
+        }
+
+        function showRetryModal(data) {
+            const sampleRefs = Array.isArray(data.sample_references)
+                ? data.sample_references.join(', ')
+                : (data.sample_references || '-');
+            const sampleIds = Array.isArray(data.sample_ids)
+                ? data.sample_ids.join(',')
+                : (data.sample_ids || '');
+            const amount = parseFloat(data.amount || 0);
+
+            $('#retryErrorMessage').text(data.message || 'Payment could not be completed.');
+            $('#retrySampleRef').text(sampleRefs);
+            $('#retryPaymentRef').text(data.order_id || data.payment_reference || '-');
+            $('#retryAmountVal').text('₹' + amount.toFixed(2));
+            $('#retryPayuAmount').val(amount.toFixed(2));
+            $('#retryPayuSampleIds').val(sampleIds);
+            $('#retryPayerEmail').val(data.default_email || '');
+            $('#registrationRetryModal').modal('show');
+        }
+
+        // Handle option selection inside modal
+        $(document).on('click', '#cardChoiceInstant', function() {
+            $('#modal_payment_instant').prop('checked', true).trigger('change');
+        });
+        $(document).on('click', '#cardChoiceLater', function() {
+            $('#modal_payment_later').prop('checked', true).trigger('change');
+        });
+
+        $(document).on('change', 'input[name="modal_payment_option"]', function() {
+            const val = $(this).val();
+            $('.payment-choice-card').removeClass('border-primary bg-light');
+            if (val === 'instant') {
+                $('#cardChoiceInstant').addClass('border-primary bg-light');
+                $('#modalLaterPanel').hide();
+                $('#modalInstantPanel').fadeIn(150);
+            } else if (val === 'later') {
+                $('#cardChoiceLater').addClass('border-primary bg-light');
+                $('#modalInstantPanel').hide();
+                if (!$('#modal_payer_email').data('manual') && !$('#modal_payer_email').val().trim()) {
+                    $('#modal_payer_email').val(getSelectedPayingPartyEmail());
+                }
+                $('#modalLaterPanel').fadeIn(150);
+                setTimeout(() => $('#modal_payer_email').focus(), 180);
+            }
+        });
+
+        $('#modal_payer_email').on('input', function() {
+            $(this).data('manual', $(this).val().trim().length > 0);
+        });
+
+        $('#registrationPaymentModal').on('hidden.bs.modal', function() {
+            if (!isProcessingPayment) {
+                resetWizardFinishState();
+            }
+        });
+
+        function submitRegistrationAjax(option, payerEmail, $triggerBtn, idleHtml) {
+            isProcessingPayment = true;
+            $triggerBtn.prop('disabled', true).text('Processing...');
+
+            const formData = new FormData(form);
+            formData.set('payment_option', option);
+            if (payerEmail) {
+                formData.set('payer_email', payerEmail);
+            }
+
+            $.ajax({
+                url: form.action,
+                method: 'POST',
+                data: formData,
+                processData: false,
+                contentType: false,
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                success: function(res) {
+                    if (!res || !res.success) {
+                        isProcessingPayment = false;
+                        $triggerBtn.prop('disabled', false).html(idleHtml);
+                        Swal.fire('Error', res?.message || 'Registration could not be processed.', 'error');
+                        return;
+                    }
+
+                    if (res.mode === 'instant' && res.payu_action && res.payu_params) {
+                        $('#registrationPaymentModal').modal('hide');
+                        if (typeof showLoader === 'function') {
+                            showLoader('Redirecting to PayU...');
+                        }
+                        const payuForm = document.createElement('form');
+                        payuForm.method = 'POST';
+                        payuForm.action = res.payu_action;
+                        Object.entries(res.payu_params).forEach(([k, v]) => {
+                            const inp = document.createElement('input');
+                            inp.type = 'hidden';
+                            inp.name = k;
+                            inp.value = v ?? '';
+                            payuForm.appendChild(inp);
+                        });
+                        document.body.appendChild(payuForm);
+                        originalSubmit.call(payuForm);
+                        return;
+                    }
+
+                    // Pay Later completed on same page -> show Success Modal with Sample Ref + Payment Ref
+                    isProcessingPayment = false;
+                    $triggerBtn.prop('disabled', false).html(idleHtml);
+                    $('#registrationPaymentModal').modal('hide');
+                    resetWizardFinishState();
+                    showRegistrationSuccessModal(res);
+                },
+                error: function(xhr) {
+                    isProcessingPayment = false;
+                    $triggerBtn.prop('disabled', false).html(idleHtml);
+                    const msg = xhr.responseJSON?.message
+                        || (xhr.responseJSON?.errors ? Object.values(xhr.responseJSON.errors).flat().join(' ') : null)
+                        || 'Failed to process registration. Please verify entered details.';
+                    Swal.fire('Error', msg, 'error');
+                }
+            });
+        }
+
+        $('#btnConfirmInstantPay').on('click', function() {
+            const $btn = $(this);
+            const origHtml = $btn.html();
+            submitRegistrationAjax('instant', '', $btn, origHtml);
+        });
+
+        $('#btnConfirmLaterPay').on('click', function() {
+            const email = ($('#modal_payer_email').val() || '').trim();
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                Swal.fire('Payer Email Required', 'Please enter a valid email address to send the 7-day payment link.', 'error');
+                $('#modal_payer_email').focus();
+                return;
+            }
+            const $btn = $(this);
+            const origHtml = $btn.html();
+            submitRegistrationAjax('later', email, $btn, origHtml);
+        });
+
+        $('#btnCopySuccessLink').on('click', function() {
+            const url = $('#successPaymentLinkUrl').val();
+            if (url && navigator.clipboard) {
+                navigator.clipboard.writeText(url);
+                $(this).text('Copied!');
+            }
+        });
+
+        $('#btnSuccessModalDone').on('click', function() {
+            window.location.href = "{{ route('register_sample') }}";
+        });
+
+        $('#btnRetrySendLink').on('click', function() {
+            const sampleIds = ($('#retryPayuSampleIds').val() || '').trim();
+            const firstId = sampleIds.split(',')[0];
+            const email = ($('#retryPayerEmail').val() || '').trim();
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                Swal.fire('Valid Email Required', 'Please enter a valid payer email address.', 'error');
+                return;
+            }
+            const $btn = $(this);
+            $btn.prop('disabled', true).text('Sending...');
+            $.ajax({
+                url: "{{ url('samples') }}/" + firstId + "/send-payment-link",
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
+                data: { payer_email: email, sample_ids: sampleIds },
+                success: function(res) {
+                    $('#registrationRetryModal').modal('hide');
+                    showRegistrationSuccessModal({
+                        mode: 'later',
+                        mail_sent: res.status !== 'warning',
+                        sample_references: $('#retrySampleRef').text(),
+                        payment_reference: res.payment_reference || '-',
+                        amount: parseFloat($('#retryPayuAmount').val() || '0'),
+                        payer_email: email,
+                        expires_at: res.expires_at,
+                        payment_url: res.payment_url
+                    });
+                },
+                error: function(xhr) {
+                    Swal.fire('Error', xhr.responseJSON?.message || 'Failed to send payment link.', 'error');
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Send 7-Day Link');
+                }
+            });
+        });
+
+        function checkPaymentAndSubmit() {
+            if (allowDirectSubmit) {
+                return true;
+            }
+            const isNonCommercial = $('input[name="commercial_type"]:checked').val() == '2';
             if (isNonCommercial) {
                 return true;
             }
-
-            let paymentBy = $('input[name="txt_payment_by"]:checked').val();
-            let email = '';
-            let phone = '';
-
-            if (paymentBy === 'first_party') {
-                email = $('#party-email').text().trim();
-                phone = $('#party-phone').text().trim();
-            } else if (paymentBy === 'second_party') {
-                email = $('#buyer-email').text().trim();
-                phone = $('#buyer-phone').text().trim();
-            } else if (paymentBy === 'third_party') {
-                email = $('#third-email').text().trim();
-                phone = $('#third-phone').text().trim();
-            } else if (paymentBy === 'cha') {
-                email = $('#cha-email').text().trim();
-                phone = $('#cha-phone').text().trim();
-            }
-
-            let cleanEmail = email.replace('Email:', '').trim();
-            if (cleanEmail.toUpperCase() === 'N/A') cleanEmail = '';
-            
-            let cleanPhone = phone.replace('Phone:', '').trim();
-            if (cleanPhone.toUpperCase() === 'N/A') cleanPhone = '';
-
-            if (!cleanEmail && !cleanPhone) {
-                $('#paymentQRModal').modal('show');
-                return false;
-            }
-            return true;
+            openPaymentDecisionModal();
+            return false;
         }
 
-        // Override native submit to catch wizard calls
+        // Override native submit to catch wizard finish
         form.submit = function() {
             if (checkPaymentAndSubmit()) {
                 originalSubmit.call(form);
             }
         };
 
-        // Catch standard submit events
         $(form).on('submit', function(e) {
             if (!checkPaymentAndSubmit()) {
                 e.preventDefault();
@@ -3123,21 +3559,14 @@ window.showNotification = function(message, type = 'info') {
             }
         });
 
-        $('#btnMarkPaymentDone').on('click', function() {
-            let actionUrl = new URL(form.action);
-            actionUrl.searchParams.set('manual_payment_action', 'done');
-            form.action = actionUrl.toString();
-            $('#paymentQRModal').modal('hide');
-            originalSubmit.call(form);
-        });
-
-        $('#btnPaymentPending').on('click', function() {
-            let actionUrl = new URL(form.action);
-            actionUrl.searchParams.set('manual_payment_action', 'pending');
-            form.action = actionUrl.toString();
-            $('#paymentQRModal').modal('hide');
-            originalSubmit.call(form);
-        });
+        @if(Session::has('registration_payment_result'))
+            const paymentResult = @json(Session::get('registration_payment_result'));
+            if (paymentResult && paymentResult.success) {
+                showRegistrationSuccessModal(paymentResult);
+            } else if (paymentResult) {
+                showRetryModal(paymentResult);
+            }
+        @endif
     });
 </script>
 @endsection

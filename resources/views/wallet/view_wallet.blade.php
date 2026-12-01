@@ -413,6 +413,18 @@
 
     <script>
         $(document).ready(function() {
+            let isTopupSubmitting = false;
+
+            $(window).on('pageshow', function(event) {
+                if (event.originalEvent && event.originalEvent.persisted || isTopupSubmitting) {
+                    isTopupSubmitting = false;
+                    $('#proceedPayment, #payNowInsufficient').prop('disabled', false);
+                    if (typeof hideLoader === 'function') {
+                        hideLoader();
+                    }
+                }
+            });
+
             // Quick amount selection
             $('.quick-amount').on('click', function() {
                 const amount = $(this).data('amount');
@@ -421,6 +433,9 @@
 
             // Proceed to Payment via PayU
             $('#proceedPayment').on('click', function() {
+                if (isTopupSubmitting) {
+                    return;
+                }
                 const amount = $('#topupAmount').val();
 
                 if (!amount || amount < 100) {
@@ -432,6 +447,8 @@
                     return;
                 }
 
+                isTopupSubmitting = true;
+                $(this).prop('disabled', true);
                 if (typeof showLoader === 'function') {
                     showLoader();
                 }
@@ -455,6 +472,9 @@
 
             // Pay Now from Insufficient Balance Modal via PayU
             $('#payNowInsufficient').on('click', function() {
+                if (isTopupSubmitting) {
+                    return;
+                }
                 const amount = $('#insufficientAmount').val();
 
                 if (!amount || amount < 1) {
@@ -466,6 +486,8 @@
                     return;
                 }
 
+                isTopupSubmitting = true;
+                $(this).prop('disabled', true);
                 $('#insufficientBalanceModal').modal('hide');
                 $('#topupAmount').val(amount);
                 if (typeof showLoader === 'function') {

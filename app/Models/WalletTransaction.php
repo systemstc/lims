@@ -51,7 +51,7 @@ class WalletTransaction extends Model
      */
     public function wallet()
     {
-        return $this->belongsTo(Wallet::class, 'tr03_wallet_id', 'tr03_wallet_id');
+        return $this->belongsTo(Wallet::class, 'tr02_wallet_id', 'tr02_wallet_id');
     }
 
     /**
@@ -83,7 +83,7 @@ class WalletTransaction extends Model
      */
     public function scopeCompleted($query)
     {
-        return $query->where('tr03_status', 'completed');
+        return $query->where('tr03_status', 'COMPLETED');
     }
 
     /**
@@ -91,7 +91,7 @@ class WalletTransaction extends Model
      */
     public function scopePending($query)
     {
-        return $query->where('tr03_status', 'pending');
+        return $query->where('tr03_status', 'PENDING');
     }
 
     /**
@@ -115,7 +115,7 @@ class WalletTransaction extends Model
      */
     public function isCredit()
     {
-        return $this->tr03_type === 'credit';
+        return strtoupper((string) $this->tr03_type) === 'CREDIT';
     }
 
     /**
@@ -123,7 +123,7 @@ class WalletTransaction extends Model
      */
     public function isDebit()
     {
-        return $this->tr03_type === 'debit';
+        return strtoupper((string) $this->tr03_type) === 'DEBIT';
     }
 
     /**
@@ -131,6 +131,6 @@ class WalletTransaction extends Model
      */
     public function isHold()
     {
-        return $this->tr03_type === 'hold';
+        return strtoupper((string) $this->tr03_type) === 'HOLD';
     }
 }

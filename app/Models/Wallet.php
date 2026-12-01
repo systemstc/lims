@@ -42,7 +42,7 @@ class Wallet extends Model
      */
     public function transactions()
     {
-        return $this->hasMany(WalletTransaction::class, 'tr03_wallet_id', 'tr02_wallet_id');
+        return $this->hasMany(WalletTransaction::class, 'tr02_wallet_id', 'tr02_wallet_id');
     }
 
     /**
@@ -50,7 +50,7 @@ class Wallet extends Model
      */
     public function creditTransactions()
     {
-        return $this->transactions()->where('tr03_type', 'credit');
+        return $this->transactions()->where('tr03_type', 'CREDIT');
     }
 
     /**
@@ -58,7 +58,7 @@ class Wallet extends Model
      */
     public function debitTransactions()
     {
-        return $this->transactions()->where('tr03_type', 'debit');
+        return $this->transactions()->where('tr03_type', 'DEBIT');
     }
 
     /**
@@ -66,7 +66,7 @@ class Wallet extends Model
      */
     public function holdTransactions()
     {
-        return $this->transactions()->where('tr03_type', 'hold');
+        return $this->transactions()->where('tr03_type', 'HOLD');
     }
 
     /**
@@ -98,6 +98,6 @@ class Wallet extends Model
      */
     public function scopeByUser($query, $userId)
     {
-        return $query->where('tr02_user_id', $userId);
+        return $query->where('m07_customer_id', $userId);
     }
 }

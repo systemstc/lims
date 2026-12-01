@@ -119,7 +119,7 @@ class WalletController extends Controller
             if ($sample->tr04_hold_transaction_id) {
                 $holdTransaction = WalletTransaction::find($sample->tr04_hold_transaction_id);
                 if ($holdTransaction) {
-                    $holdTransaction->update(['tr03_status' => 'released']);
+                    $holdTransaction->update(['tr03_status' => 'RELEASED']);
                 }
             }
 
@@ -128,20 +128,20 @@ class WalletController extends Controller
             $wallet->tr02_hold_amount -= $requiredAmount;
             $wallet->save();
 
-            $transactionCount = WalletTransaction::count();
+            $seq = ((int) WalletTransaction::max('tr03_transaction_id')) + 1;
             $transaction = WalletTransaction::create([
-                'tr03_transaction_uuid' => 'TXN-' . date('Y') . '-' . str_pad($transactionCount + 1, 4, '0', STR_PAD_LEFT),
-                'tr03_wallet_id' => $wallet->tr02_wallet_id,
-                'tr03_type' => 'debit',
+                'tr03_transaction_uuid' => 'TXN-' . date('Y') . '-' . str_pad($seq, 4, '0', STR_PAD_LEFT),
+                'tr02_wallet_id' => $wallet->tr02_wallet_id,
+                'tr03_type' => 'DEBIT',
                 'tr03_amount' => $requiredAmount,
                 'tr03_currency' => 'INR',
                 'tr03_description' => 'Payment for Completed Test',
                 'tr04_sample_registration_id' => $sample->tr04_sample_registration_id,
-                'tr03_invoice_number' => $sample->tr04_reference_no,
+                'tr03_invoice_number' => 'INV-' . $sample->tr04_reference_id,
                 'tr03_balance_before' => $balanceBefore,
                 'tr03_balance_after' => $wallet->tr02_balance,
-                'tr03_status' => 'completed',
-                'tr03_created_by' => $customerId,
+                'tr03_status' => 'COMPLETED',
+                'm07_created_by' => $customerId,
             ]);
 
             $sample->update([
@@ -175,8 +175,9 @@ class WalletController extends Controller
         try {
             DB::beginTransaction();
 
-            $user = Auth::user();
-            $wallet = Wallet::where('m07_customer_id', $user->id)->lockForUpdate()->first();
+            $customerId = SampleRegistration::where('tr04_sample_registration_id', $sampleRegistrationId)
+                ->value('m07_customer_id') ?? Session::get('customer_id') ?? Auth::id();
+            $wallet = Wallet::where('m07_customer_id', $customerId)->lockForUpdate()->first();
 
             if (!$wallet) {
                 throw new \Exception('Wallet not found');
@@ -188,11 +189,11 @@ class WalletController extends Controller
             $wallet->save();
 
             // Create hold transaction
-            $transactionCount = WalletTransaction::count();
+            $seq = ((int) WalletTransaction::max('tr03_transaction_id')) + 1;
             $transaction = WalletTransaction::create([
-                'tr03_transaction_uuid' => 'TXN-' . date('Y') . '-' . str_pad($transactionCount + 1, 4, '0', STR_PAD_LEFT),
+                'tr03_transaction_uuid' => 'TXN-' . date('Y') . '-' . str_pad($seq, 4, '0', STR_PAD_LEFT),
                 'tr02_wallet_id' => $wallet->tr02_wallet_id,
-                'tr03_type' => 'hold',
+                'tr03_type' => 'HOLD',
                 'tr03_amount' => $amount,
                 'tr03_currency' => 'INR',
                 'tr03_description' => 'Hold for Sample Registration',
@@ -200,8 +201,8 @@ class WalletController extends Controller
                 'tr03_invoice_number' => $invoiceNumber,
                 'tr03_balance_before' => $balanceBefore,
                 'tr03_balance_after' => $wallet->tr02_balance,
-                'tr03_status' => 'pending',
-                'm07_created_by' => $user->id
+                'tr03_status' => 'PENDING',
+                'm07_created_by' => $customerId
             ]);
 
             DB::commit();
@@ -222,12 +223,24 @@ class WalletController extends Controller
     }
 
     /**
+     * Resolve active customer ID from session, request parameter, or Auth fallback
+     */
+    protected function resolveCustomerId(?Request $request = null): ?int
+    {
+        $id = Session::get('customer_id')
+            ?? ($request ? ($request->input('customer_id') ?? $request->input('id')) : null)
+            ?? Auth::id();
+
+        return $id ? (int) $id : null;
+    }
+
+    /**
      * Get wallet balance
      */
-    public function getBalance()
+    public function getBalance(Request $request)
     {
-        $user = Auth::user();
-        $wallet = Wallet::where('m07_customer_id', $user->id)->first();
+        $customerId = $this->resolveCustomerId($request);
+        $wallet = $customerId ? Wallet::where('m07_customer_id', $customerId)->first() : null;
 
         if (!$wallet) {
             return response()->json([
@@ -250,8 +263,8 @@ class WalletController extends Controller
      */
     public function transactions(Request $request)
     {
-        $user = Auth::user();
-        $wallet = Wallet::where('m07_customer_id', $user->id)->first();
+        $customerId = $this->resolveCustomerId($request);
+        $wallet = $customerId ? Wallet::where('m07_customer_id', $customerId)->first() : null;
 
         if (!$wallet) {
             return response()->json([
@@ -260,11 +273,11 @@ class WalletController extends Controller
             ], 404);
         }
 
-        $query = WalletTransaction::where('tr03_wallet_id', $wallet->tr02_wallet_id);
+        $query = WalletTransaction::where('tr02_wallet_id', $wallet->tr02_wallet_id);
 
         // Filter by type
         if ($request->has('type')) {
-            $query->where('tr03_type', $request->type);
+            $query->where('tr03_type', strtoupper((string) $request->type));
         }
 
         // Filter by date range
@@ -288,8 +301,8 @@ class WalletController extends Controller
      */
     public function downloadStatement(Request $request)
     {
-        $user = Auth::user();
-        $wallet = Wallet::where('m07_customer_id', $user->id)->first();
+        $customerId = $this->resolveCustomerId($request);
+        $wallet = $customerId ? Wallet::where('m07_customer_id', $customerId)->first() : null;
 
         if (!$wallet) {
             return redirect()->back()->with('error', 'Wallet not found');
@@ -298,7 +311,7 @@ class WalletController extends Controller
         $fromDate = $request->from_date ?? Carbon::now()->subMonth()->format('Y-m-d');
         $toDate = $request->to_date ?? Carbon::now()->format('Y-m-d');
 
-        $transactions = WalletTransaction::where('tr03_wallet_id', $wallet->tr02_wallet_id)
+        $transactions = WalletTransaction::where('tr02_wallet_id', $wallet->tr02_wallet_id)
             ->whereDate('created_at', '>=', $fromDate)
             ->whereDate('created_at', '<=', $toDate)
             ->orderBy('created_at', 'desc')

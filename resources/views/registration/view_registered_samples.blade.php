@@ -318,7 +318,98 @@
             const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
             modal.show();
         }
+
+        $(document).on('click', '.send-payment-link-btn', function(e) {
+            e.preventDefault();
+            const sampleId = $(this).data('id');
+            const refId = $(this).data('ref');
+            const email = $(this).data('email') || '';
+            const amount = $(this).data('amount') || '0.00';
+
+            $('#paymentLinkSampleId').val(sampleId);
+            $('#paymentLinkRefDisplay').text(refId);
+            $('#paymentLinkAmountDisplay').text('₹' + amount);
+            $('#paymentLinkEmailInput').val(email);
+            $('#sendPaymentLinkModal').modal('show');
+        });
+
+        $('#sendPaymentLinkForm').on('submit', function(e) {
+            e.preventDefault();
+            const sampleId = $('#paymentLinkSampleId').val();
+            const payerEmail = $('#paymentLinkEmailInput').val().trim();
+            const submitBtn = $('#sendPaymentLinkSubmitBtn');
+
+            submitBtn.prop('disabled', true).text('Sending...');
+            $.ajax({
+                url: "{{ url('samples') }}/" + sampleId + "/send-payment-link",
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                },
+                data: {
+                    payer_email: payerEmail
+                },
+                success: function(response) {
+                    $('#sendPaymentLinkModal').modal('hide');
+                    Swal.fire({
+                        icon: response.status === 'warning' ? 'warning' : 'success',
+                        title: 'Payment Link Ready (Valid 7 Days)',
+                        html: `<p class="mb-2">${response.message}</p>
+                               <div class="input-group input-group-sm mt-2">
+                                   <input type="text" class="form-control" id="generatedPayLinkCopy" value="${response.payment_url}" readonly>
+                                   <button class="btn btn-outline-primary" type="button" onclick="navigator.clipboard?.writeText(document.getElementById('generatedPayLinkCopy').value); this.innerText='Copied!';">Copy</button>
+                               </div>`,
+                        confirmButtonText: 'OK'
+                    });
+                },
+                error: function(xhr) {
+                    const msg = xhr.responseJSON?.message || 'Failed to send payment link.';
+                    Swal.fire('Error', msg, 'error');
+                },
+                complete: function() {
+                    submitBtn.prop('disabled', false).html('<em class="icon ni ni-mail me-1"></em> Send 7-Day Payment Link');
+                }
+            });
+        });
     </script>
+
+    <!-- Send Payment Link Modal -->
+    <div class="modal fade" id="sendPaymentLinkModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title text-white"><em class="icon ni ni-mail me-1"></em> Send Payment Link (7-Day Expiry)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="sendPaymentLinkForm">
+                    <input type="hidden" id="paymentLinkSampleId" value="">
+                    <div class="modal-body">
+                        <div class="bg-light rounded p-3 mb-3">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Sample Ref ID:</span>
+                                <strong id="paymentLinkRefDisplay">-</strong>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Payable Amount:</span>
+                                <strong class="text-success" id="paymentLinkAmountDisplay">₹0.00</strong>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="paymentLinkEmailInput">Payer Email Address <span class="text-danger">*</span></label>
+                            <input type="email" class="form-control" id="paymentLinkEmailInput" required placeholder="Enter payer email address">
+                            <small class="text-muted">The payment link will remain valid for 7 days from generation.</small>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" id="sendPaymentLinkSubmitBtn" class="btn btn-primary btn-sm">
+                            <em class="icon ni ni-mail me-1"></em> Send 7-Day Payment Link
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 
     <!-- Clarify and Forward to Manager Modal -->
     <div class="modal fade" id="forwardToManagerModal" tabindex="-1" role="dialog" aria-hidden="true">
