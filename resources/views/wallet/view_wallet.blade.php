@@ -291,7 +291,7 @@
                                 <input type="number" class="form-control form-control-lg" id="topupAmount"
                                     name="amount" placeholder="Enter amount" min="1" required>
                             </div>
-                            <div class="form-note">Minimum amount: ₹100</div>
+                            <div class="form-note">Minimum amount: ₹1</div>
                         </div>
 
                         <div class="form-group">
@@ -436,13 +436,13 @@
                 if (isTopupSubmitting) {
                     return;
                 }
-                const amount = $('#topupAmount').val();
+                const amount = parseFloat($('#topupAmount').val());
 
-                if (!amount || amount < 100) {
+                if (!amount || amount < 1) {
                     Swal.fire({
                         icon: 'error',
                         title: 'Invalid Amount',
-                        text: 'Please enter a valid amount (minimum ₹100)',
+                        text: 'Please enter a valid amount (minimum ₹1)',
                     });
                     return;
                 }

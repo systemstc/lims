@@ -134,33 +134,28 @@ class CustomsInwardController extends Controller
                     $rawPayload = is_string($beHeader->raw_payload) ? json_decode($beHeader->raw_payload, true) : (array) $beHeader->raw_payload;
                 }
 
+                $beMast = $rawPayload['beMast'][0] ?? $rawPayload;
+                $beItemPayload = $rawPayload['beItem'][0] ?? $rawPayload;
+
                 $boeNo = $beItem->boe_no ?? $beHeader->boe_no ?? $search;
                 $boeDate = $beItem->boe_date ?? $beHeader->boe_date ?? date('Y-m-d');
                 $siteId = $beItem->site_id ?? $beHeader->site_id ?? 'INMAA1';
                 $arn = $beItem->arn ?? null;
-                $itemNo = $beItem->item_no ?? 1;
-                $cthNo = $beItem->cth_no ?? ($rawPayload['cthNo'] ?? null);
+                $itemNo = $beItem->item_no ?? ($beItemPayload['itemNo'] ?? 1);
+                $cthNo = $beItem->cth_no ?? ($beItemPayload['cth'] ?? $rawPayload['cthNo'] ?? null);
 
-                $importerName = $rawPayload['importerName'] ?? $rawPayload['traderName'] ?? 'Customs Importer';
-                $importerIec = $rawPayload['iecCode'] ?? $rawPayload['importerIec'] ?? '';
-                $chaName = $rawPayload['chaName'] ?? $rawPayload['cbName'] ?? 'Customs Broker';
-                $goodsDescription = $rawPayload['goodsDescription'] ?? $rawPayload['itemDescription'] ?? 'Textile consignment under Customs Clearance';
+                $importerName = $beMast['importerName'] ?? $rawPayload['importerName'] ?? $rawPayload['traderName'] ?? 'Customs Importer';
+                $importerIec = $beMast['ieCode'] ?? $rawPayload['iecCode'] ?? $rawPayload['importerIec'] ?? '';
+                $chaName = $beMast['chaNo'] ?? $rawPayload['chaName'] ?? $rawPayload['cbName'] ?? 'Customs Broker';
+                $goodsDescription = trim(($beItemPayload['itemDesc1'] ?? '') . ' ' . ($beItemPayload['itemDesc2'] ?? ''))
+                    ?: ($rawPayload['goodsDescription'] ?? $rawPayload['itemDescription'] ?? 'Textile consignment under Customs Clearance');
 
-                // Extract suggested tests from payload
+                // Extract suggested tests from payload (no hardcoded defaults)
                 $suggestedTestNames = [];
                 if (!empty($rawPayload['suggestedTests']) && is_array($rawPayload['suggestedTests'])) {
                     $suggestedTestNames = $rawPayload['suggestedTests'];
                 } elseif (!empty($rawPayload['testParameters']) && is_array($rawPayload['testParameters'])) {
                     $suggestedTestNames = array_column($rawPayload['testParameters'], 'testName');
-                } else {
-                    // Standard statutory textile tests recommended for import clearance
-                    $suggestedTestNames = [
-                        'Determination of Banned Aryl Amines (Azo Dyes)',
-                        'Fibre Composition & Blend Analysis',
-                        'Formaldehyde Content',
-                        'pH Value of Aqueous Extract',
-                        'Heavy Metals Screening (Lead & Cadmium)'
-                    ];
                 }
 
                 // Match suggested tests against LIMS m12_tests
@@ -188,13 +183,8 @@ class CustomsInwardController extends Controller
             }
 
             // 4. Not yet ingested into swift_middleware (e.g. physical sample arrived prior to EDI):
-            // Return placeholder template so the receptionist can proceed immediately with physical receipt!
-            $defaultTests = [
-                'Determination of Banned Aryl Amines (Azo Dyes)',
-                'Fibre Composition & Blend Analysis',
-                'pH Value of Aqueous Extract',
-            ];
-            $mappedDefaults = $this->matchTestsWithLims($defaultTests);
+            // Return placeholder template with no default tests; user selects real tests from Bucket A.
+            $mappedDefaults = [];
 
             return response()->json([
                 'success' => true,
