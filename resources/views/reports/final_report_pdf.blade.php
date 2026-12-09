@@ -798,7 +798,7 @@
                                     <td style="text-align: center; border: 1px solid #000; padding: 1.5px 2px; font-size: 7pt;">{{ $i + 1 }}</td>
                                     <td style="border: 1px solid #000; padding: 1.5px 3px; font-size: 7pt;">{{ $r1->primaryTest->m16_name ?? '' }}</td>
                                     <td style="text-align: center; border: 1px solid #000; padding: 1.5px 2px; font-size: 7pt;">
-                                        {{ $r1->tr07_result ?? 'Not detected' }}
+                                        {!! $r1->tr07_result ?? 'Not detected' !!}
                                         @if ($r1Star)<sup style="font-size: 6pt; font-weight: bold;">{{ $r1Star }}</sup>@endif
                                     </td>
                                 @else
@@ -819,7 +819,7 @@
                                     <td style="text-align: center; border: 1px solid #000; padding: 1.5px 2px; font-size: 7pt;">{{ $startNumber + $i }}</td>
                                     <td style="border: 1px solid #000; padding: 1.5px 3px; font-size: 7pt;">{{ $r2->primaryTest->m16_name ?? '' }}</td>
                                     <td style="text-align: center; border: 1px solid #000; padding: 1.5px 2px; font-size: 7pt;">
-                                        {{ $r2->tr07_result ?? 'Not detected' }}
+                                        {!! $r2->tr07_result ?? 'Not detected' !!}
                                         @if ($r2Star)<sup style="font-size: 6pt; font-weight: bold;">{{ $r2Star }}</sup>@endif
                                     </td>
                                 @else
@@ -902,7 +902,7 @@
                                             $pCompKey = $testNumber . '_0_0';
                                             $pStar = ($pResId && isset($partRemarksStarMap[$pResId])) ? $partRemarksStarMap[$pResId] : ($partRemarksStarMap[$pCompKey] ?? '');
                                         @endphp
-                                        {{ $parentOnly->tr07_result }}
+                                        {!! $parentOnly->tr07_result !!}
                                         @if ($pStar)
                                             <sup style="font-size: 8px; font-weight: bold;">{{ $pStar }}</sup>
                                         @endif
@@ -935,7 +935,7 @@
                                                     $prCompKey = $testNumber . '_' . $pId . '_0';
                                                     $prStar = ($prResId && isset($partRemarksStarMap[$prResId])) ? $partRemarksStarMap[$prResId] : ($partRemarksStarMap[$prCompKey] ?? '');
                                                 @endphp
-                                                {{ $primOnly->tr07_result }}
+                                                {!! $primOnly->tr07_result !!}
                                                 @if ($prStar)
                                                     <sup style="font-size: 8px; font-weight: bold;">{{ $prStar }}</sup>
                                                 @endif
@@ -957,7 +957,7 @@
                                             {{ $secName }}
                                         </td>
                                         <td style="text-align: center; border: 1px solid #000; padding: 4px; font-size: 10px;">
-                                            {{ $sRes->tr07_result }}
+                                            {!! $sRes->tr07_result !!}
                                             @if ($sStar)
                                                 <sup style="font-size: 8px; font-weight: bold;">{{ $sStar }}</sup>
                                             @endif
@@ -974,7 +974,7 @@
                                             {{ $pcField->tr08_field_name }}
                                         </td>
                                         <td style="text-align: center; border: 1px solid #000; padding: 4px; font-size: 10px; font-weight: bold;">
-                                            {{ $pcField->tr08_field_value }}
+                                            {!! $pcField->tr08_field_value !!}
                                             @if ($pcField->tr08_field_unit)
                                                 ({{ $pcField->tr08_field_unit }})
                                             @endif
@@ -991,7 +991,7 @@
                                         {{ $cField->tr08_field_name }}
                                     </td>
                                     <td style="text-align: center; border: 1px solid #000; padding: 4px; font-size: 10px; font-weight: bold;">
-                                        {{ $cField->tr08_field_value }}
+                                        {!! $cField->tr08_field_value !!}
                                         @if ($cField->tr08_field_unit)
                                             ({{ $cField->tr08_field_unit }})
                                         @endif

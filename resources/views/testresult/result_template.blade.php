@@ -898,7 +898,11 @@
                                         $('.wysiwyg-editor-input').each(function() {
                                             const $hidden = $(this).closest('.input-group').find('.wysiwyg-hidden-val');
                                             if ($hidden.length) {
-                                                $hidden.val(this.innerHTML);
+                                                const cleaned = this.innerHTML
+                                                    .replace(/\u200B/g, '')
+                                                    .replace(/(&nbsp;|\u00A0)+/gi, ' ')
+                                                    .replace(/^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi, '');
+                                                $hidden.val(cleaned);
                                             }
                                         });
                                     }
