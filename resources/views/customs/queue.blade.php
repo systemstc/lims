@@ -71,6 +71,65 @@ $(document).ready(function() {
         ],
         order: [[0, 'desc']]
     });
+
+    // Raise SWIFT Query (API 2.11)
+    $(document).on('click', '.query-btn', function() {
+        const sampleId = $(this).data('id');
+        const arn = $(this).data('arn') || $(this).data('be');
+        Swal.fire({
+            title: 'Raise SWIFT Query',
+            text: `ARN: ${arn}`,
+            input: 'textarea',
+            inputPlaceholder: 'Enter clarification query for importer / customs...',
+            showCancelButton: true,
+            confirmButtonText: 'Send to SWIFT',
+        }).then((result) => {
+            if (!result.isConfirmed || !result.value) return;
+            $.post("{{ route('customs.query') }}", {
+                _token: "{{ csrf_token() }}",
+                sample_id: sampleId,
+                query_scope: 'OTHER',
+                query_reason: result.value
+            }).done(function(res) {
+                Swal.fire('Query Sent', res.message || 'Dispatched to SWIFT.', 'success');
+                $('#customs_samples_table').DataTable().ajax.reload(null, false);
+            }).fail(function(xhr) {
+                Swal.fire('Error', xhr.responseJSON?.message || 'Failed to raise query.', 'error');
+            });
+        });
+    });
+
+    // Push Real PayU Payment Link to SWIFT (API 2.17)
+    $(document).on('click', '.pay-btn', function() {
+        const sampleId = $(this).data('id');
+        const arn = $(this).data('arn');
+        const defaultAmt = $(this).data('amount') || 1500;
+        Swal.fire({
+            title: 'Push Payment Link to SWIFT',
+            text: `ARN: ${arn}`,
+            input: 'number',
+            inputValue: defaultAmt,
+            inputLabel: 'Testing Fee Amount (INR)',
+            showCancelButton: true,
+            confirmButtonText: 'Generate PayU Link & Push',
+        }).then((result) => {
+            if (!result.isConfirmed || !result.value) return;
+            $.post("{{ route('customs.push_payment') }}", {
+                _token: "{{ csrf_token() }}",
+                sample_id: sampleId,
+                amount: result.value
+            }).done(function(res) {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Payment Link Pushed',
+                    html: `<p>${res.message}</p><small><a href="${res.payment_link}" target="_blank">${res.payment_link}</a></small>`
+                });
+                $('#customs_samples_table').DataTable().ajax.reload(null, false);
+            }).fail(function(xhr) {
+                Swal.fire('Error', xhr.responseJSON?.message || 'Failed to push payment link.', 'error');
+            });
+        });
+    });
 });
 </script>
 @endsection

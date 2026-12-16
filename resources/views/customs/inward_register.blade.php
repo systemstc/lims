@@ -77,6 +77,10 @@
                                 </div>
                                 <div class="card-inner">
                                     <div class="row g-3">
+                                        <div class="col-12 d-none" id="be_item_selector_wrap">
+                                            <label class="form-label text-primary small fw-bold mb-1">Select BE Item / ARN <span class="text-danger">*</span></label>
+                                            <select class="form-select form-select-sm border-primary" id="be_item_selector"></select>
+                                        </div>
                                         <div class="col-sm-6">
                                             <label class="form-label text-muted small mb-0">Importer / Trader Name <span class="text-danger">*</span></label>
                                             <input type="text" class="form-control form-control-sm fw-bold" id="importer_name" name="importer_name" placeholder="Importer Name" required>
@@ -123,6 +127,10 @@
                                 </div>
                                 <div class="card-inner">
                                     <div class="row g-3">
+                                        <div class="col-12 d-none" id="be_item_selector_wrap">
+                                            <label class="form-label text-primary small fw-bold mb-1">Select BE Item / ARN <span class="text-danger">*</span></label>
+                                            <select class="form-select form-select-sm border-primary" id="be_item_selector"></select>
+                                        </div>
                                         <div class="col-sm-6">
                                             <label class="form-label text-muted small mb-0">Lab Department <span class="text-danger">*</span></label>
                                             <select class="form-select form-select-sm" id="department_id" name="department_id" required>
@@ -427,6 +435,21 @@ $(document).ready(function() {
                     $('#goods_description').val(data.goods_description);
                     $('#sample_mark').val('BE/' + data.boe_no + '/ITM' + (data.item_no || 1));
 
+                    // Item / ARN Selector (when BE has multiple items)
+                    window.currentBeItems = data.be_items || [];
+                    if (window.currentBeItems.length > 0) {
+                        let opts = '';
+                        window.currentBeItems.forEach((it, idx) => {
+                            const selected = (it.arn === data.arn) ? 'selected' : '';
+                            const regTag = it.lims_sample_id ? ' [Registered]' : '';
+                            opts += `<option value="${idx}" ${selected}>Item ${it.item_no} (Inv ${it.invoice_sr_no}) — ${it.arn || 'No ARN'} — CTH ${it.cth_no || 'N/A'}${regTag}</option>`;
+                        });
+                        $('#be_item_selector').html(opts);
+                        $('#be_item_selector_wrap').removeClass('d-none');
+                    } else {
+                        $('#be_item_selector_wrap').addClass('d-none');
+                    }
+
                     // Supporting Docs
                     let docsHtml = '';
                     if (data.supporting_docs && data.supporting_docs.length > 0) {
@@ -486,6 +509,21 @@ $(document).ready(function() {
                 Swal.fire('Search Failed', xhr.responseJSON ? xhr.responseJSON.message : 'Error querying Customs database.', 'error');
             }
         });
+    });
+
+    // Switch BE Item / ARN from dropdown
+    $(document).on('change', '#be_item_selector', function() {
+        const idx = $(this).val();
+        const it = (window.currentBeItems || [])[idx];
+        if (!it) return;
+        $('#arn').val(it.arn || '');
+        $('#item_no').val(it.item_no || 1);
+        $('#cth_no').val(it.cth_no || '');
+        $('#display_item_no').val(it.item_no || 1);
+        if (it.goods_description) {
+            $('#goods_description').val(it.goods_description);
+        }
+        $('#sample_mark').val('BE/' + $('#boe_no').val() + '/ITM' + (it.item_no || 1));
     });
 
     // Enter key triggers search

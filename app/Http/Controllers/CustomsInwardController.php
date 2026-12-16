@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use App\Models\PaymentLink;
 use Yajra\DataTables\Facades\DataTables;
 
 class CustomsInwardController extends Controller
@@ -69,6 +71,7 @@ class CustomsInwardController extends Controller
         try {
             $beItem = null;
             $beHeader = null;
+            $allBeItems = collect();
             $supportingDocs = [];
 
             // 1. Try querying via direct DB connection 'swift'
@@ -78,14 +81,23 @@ class CustomsInwardController extends Controller
                         $q->where('boe_no', $search)
                           ->orWhere('arn', $search);
                     })
-                    ->orderBy('id', 'desc');
+                    ->orderBy('item_no', 'asc')
+                    ->orderBy('invoice_sr_no', 'asc');
 
-                $beItem = $itemQuery->first();
+                $matchedItems = $itemQuery->get();
+                $beItem = $matchedItems->first();
 
                 if ($beItem) {
                     $beHeader = DB::connection('swift')->table('swift_be_headers')
                         ->where('id', $beItem->be_header_id)
                         ->first();
+
+                    // Fetch ALL items belonging to this BE header so user can pick item/ARN
+                    $allBeItems = DB::connection('swift')->table('swift_be_items')
+                        ->where('be_header_id', $beItem->be_header_id)
+                        ->orderBy('item_no', 'asc')
+                        ->orderBy('invoice_sr_no', 'asc')
+                        ->get();
 
                     $supportingDocs = DB::connection('swift')->table('swift_supporting_docs')
                         ->where('boe_no', $beItem->boe_no)
@@ -99,9 +111,12 @@ class CustomsInwardController extends Controller
                         ->first();
 
                     if ($beHeader) {
-                        $beItem = DB::connection('swift')->table('swift_be_items')
+                        $allBeItems = DB::connection('swift')->table('swift_be_items')
                             ->where('be_header_id', $beHeader->id)
-                            ->first();
+                            ->orderBy('item_no', 'asc')
+                            ->orderBy('invoice_sr_no', 'asc')
+                            ->get();
+                        $beItem = $allBeItems->first();
                     }
                 }
             } catch (\Throwable $dbEx) {
@@ -110,9 +125,9 @@ class CustomsInwardController extends Controller
 
             // 2. Microservice HTTP API fallback if direct DB returned nothing or wasn't reachable
             if (!$beItem && !$beHeader) {
-                $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'http://127.0.0.1:8000'));
+                $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
                 try {
-                    $response = Http::timeout(3)->get("{$microserviceUrl}/api/v1/pga/be-search", [
+                    $response = Http::timeout(5)->get("{$microserviceUrl}/api/v1/pga/be-search", [
                         'query' => $search,
                     ]);
 
@@ -121,6 +136,7 @@ class CustomsInwardController extends Controller
                         $beItem = (object) ($remoteData['item'] ?? []);
                         $beHeader = (object) ($remoteData['header'] ?? []);
                         $supportingDocs = $remoteData['documents'] ?? [];
+                        $allBeItems = collect([$beItem]);
                     }
                 } catch (\Throwable $httpEx) {
                     Log::info('Microservice HTTP lookup omitted or unreachable: ' . $httpEx->getMessage());
@@ -135,7 +151,18 @@ class CustomsInwardController extends Controller
                 }
 
                 $beMast = $rawPayload['beMast'][0] ?? $rawPayload;
-                $beItemPayload = $rawPayload['beItem'][0] ?? $rawPayload;
+                $rawBeItems = $rawPayload['beItem'] ?? [];
+
+                $findItemPayload = function ($itemNo, $invSrNo) use ($rawBeItems, $rawPayload) {
+                    foreach ($rawBeItems as $ri) {
+                        if ((string) ($ri['itemNo'] ?? '') === (string) $itemNo && (string) ($ri['invoiceSrNo'] ?? '1') === (string) $invSrNo) {
+                            return $ri;
+                        }
+                    }
+                    return $rawBeItems[0] ?? $rawPayload;
+                };
+
+                $beItemPayload = $findItemPayload($beItem->item_no ?? 1, $beItem->invoice_sr_no ?? '1');
 
                 $boeNo = $beItem->boe_no ?? $beHeader->boe_no ?? $search;
                 $boeDate = $beItem->boe_date ?? $beHeader->boe_date ?? date('Y-m-d');
@@ -149,6 +176,21 @@ class CustomsInwardController extends Controller
                 $chaName = $beMast['chaNo'] ?? $rawPayload['chaName'] ?? $rawPayload['cbName'] ?? 'Customs Broker';
                 $goodsDescription = trim(($beItemPayload['itemDesc1'] ?? '') . ' ' . ($beItemPayload['itemDesc2'] ?? ''))
                     ?: ($rawPayload['goodsDescription'] ?? $rawPayload['itemDescription'] ?? 'Textile consignment under Customs Clearance');
+
+                $beItemsList = $allBeItems->map(function ($it) use ($findItemPayload, $rawPayload) {
+                    $p = $findItemPayload($it->item_no ?? 1, $it->invoice_sr_no ?? '1');
+                    $desc = trim(($p['itemDesc1'] ?? '') . ' ' . ($p['itemDesc2'] ?? ''))
+                        ?: ($rawPayload['goodsDescription'] ?? 'Textile consignment under Customs Clearance');
+                    return [
+                        'arn'               => $it->arn ?? null,
+                        'item_no'           => $it->item_no ?? 1,
+                        'invoice_sr_no'     => $it->invoice_sr_no ?? '1',
+                        'cth_no'            => $it->cth_no ?? ($p['cth'] ?? ''),
+                        'status'            => $it->status ?? 'PENDING',
+                        'lims_sample_id'    => $it->lims_sample_id ?? null,
+                        'goods_description' => $desc,
+                    ];
+                })->values()->toArray();
 
                 // Extract suggested tests from payload (no hardcoded defaults)
                 $suggestedTestNames = [];
@@ -178,6 +220,7 @@ class CustomsInwardController extends Controller
                         'supporting_docs'   => $supportingDocs,
                         'suggested_tests'   => $mappedSuggestedTests,
                         'lims_sample_id'    => $beItem->lims_sample_id ?? null,
+                        'be_items'          => $beItemsList,
                     ],
                 ]);
             }
@@ -495,19 +538,23 @@ class CustomsInwardController extends Controller
                 'tr04_swift_status'                => 'QUERY_RAISED',
             ]);
 
-            // Dispatch to microservice API if active
-            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'http://127.0.0.1:8000'));
-            try {
-                Http::timeout(3)->post("{$microserviceUrl}/api/v1/internal/query/raise", [
-                    'boe_no'     => $sample->tr04_be_no,
-                    'site_id'    => $sample->tr04_site_id ?? 'INMAA1',
-                    'query_text' => $cleanRemark,
+            // Dispatch to microservice API (API 2.11 Query Push)
+            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+            $swiftResponse = null;
+            if (!empty($sample->tr04_arn)) {
+                $res = Http::withoutVerifying()->timeout(15)->post("{$microserviceUrl}/api/v1/internal/query/raise", [
+                    'arn'               => $sample->tr04_arn,
+                    'query_description' => $cleanRemark,
+                    'officer_id'        => (string) (Session::get('user_id') ?? 'TC001'),
+                    'officer_name'      => (string) (Session::get('name') ?? 'TC Lab Officer'),
                 ]);
-            } catch (\Throwable $httpEx) {}
+                $swiftResponse = $res->json();
+            }
 
             return response()->json([
-                'success' => true,
-                'message' => "Clarification query successfully dispatched to Indian Customs SWIFT for BE #{$sample->tr04_be_no}.",
+                'success'        => true,
+                'message'        => "Clarification query dispatched to Indian Customs SWIFT for ARN {$sample->tr04_arn}.",
+                'swift_response' => $swiftResponse,
             ]);
 
         } catch (\Throwable $e) {
@@ -562,15 +609,91 @@ class CustomsInwardController extends Controller
                     return "<span class='badge {$badgeClass}'>" . ($row->tr04_swift_status ?: 'IN_PROGRESS') . "</span>";
                 })
                 ->addColumn('actions', function ($row) {
-                    $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}'>Raise Query</button>";
+                    $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}' data-arn='{$row->tr04_arn}'>Query</button>";
+                    $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_amount}'>Push Payment</button>";
                     $viewBtn = "<a href='" . route('sample_history', ['id' => $row->tr04_sample_registration_id]) . "' class='btn btn-xs btn-outline-primary ms-1'>Track</a>";
-                    return $queryBtn . $viewBtn;
+                    return $queryBtn . $payBtn . $viewBtn;
                 })
                 ->rawColumns(['be_info', 'lims_stage', 'swift_status_badge', 'actions'])
                 ->make(true);
         }
 
         return view('customs.queue');
+    }
+
+    /**
+     * Generate a real PayU payment link for a Customs ARN/sample and push it to SWIFT (API 2.17).
+     */
+    public function pushPaymentRequest(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'sample_id' => 'required',
+            'amount'    => 'required|numeric|min:1',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        try {
+            $sample = SampleRegistration::with('customer')
+                ->where('tr04_sample_registration_id', $request->sample_id)
+                ->orWhere('tr04_reference_id', $request->sample_id)
+                ->firstOrFail();
+
+            if (empty($sample->tr04_arn)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This sample does not have a valid SWIFT ARN.',
+                ], 422);
+            }
+
+            $amount = round((float) $request->amount, 2);
+            $token = Str::random(40);
+
+            PaymentLink::create([
+                'tr06_token'        => $token,
+                'tr06_reference_no' => 'PAY-' . $sample->tr04_arn,
+                'm07_customer_id'   => $sample->m07_customer_id,
+                'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
+                'tr06_payer_email'  => $sample->customer->m07_email ?? null,
+                'tr06_amount'       => $amount,
+                'tr06_status'       => 'PENDING',
+                'tr06_created_by'   => Session::get('user_id') ?? 1,
+                'tr06_expires_at'   => now()->addDays(7),
+                'tr06_sent_at'      => now(),
+            ]);
+
+            $paymentUrl = route('payment.link.show', ['token' => $token]);
+
+            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+            $response = Http::withoutVerifying()->timeout(15)->post("{$microserviceUrl}/api/v1/internal/payment/request", [
+                'arn'          => $sample->tr04_arn,
+                'amount'       => $amount,
+                'payment_link' => $paymentUrl,
+            ]);
+
+            $sample->update([
+                'tr04_total_amount' => $amount,
+                'tr04_swift_status' => 'PAYMENT_REQUESTED',
+            ]);
+
+            return response()->json([
+                'success'        => true,
+                'message'        => "Real PayU payment link generated and pushed to SWIFT for ARN {$sample->tr04_arn}.",
+                'payment_link'   => $paymentUrl,
+                'swift_response' => $response->json(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('CustomsInwardController@pushPaymentRequest error: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to push payment request: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
