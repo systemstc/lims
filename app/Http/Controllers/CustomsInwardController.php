@@ -464,15 +464,17 @@ class CustomsInwardController extends Controller
 
             // 7. Update swift_middleware records if accessible
             try {
-                DB::connection('swift')->table('swift_be_items')
-                    ->where('boe_no', $request->boe_no)
-                    ->where('item_no', $request->item_no ?? 1)
-                    ->update([
-                        'arn'            => $arn,
-                        'lims_sample_id' => $registration->tr04_reference_id,
-                        'status'         => 'REGISTERED',
-                        'updated_at'     => now(),
-                    ]);
+                $swiftItemQuery = DB::connection('swift')->table('swift_be_items');
+                if (!empty($arn)) {
+                    $swiftItemQuery->where('arn', $arn);
+                } else {
+                    $swiftItemQuery->where('boe_no', $request->boe_no)
+                        ->where('item_no', $request->item_no ?? 1);
+                }
+                $swiftItemQuery->update([
+                    'lims_sample_id' => $registration->tr04_sample_registration_id,
+                    'updated_at'     => now(),
+                ]);
             } catch (\Throwable $swiftEx) {
                 Log::info("Could not update swift_middleware DB directly: " . $swiftEx->getMessage());
             }
@@ -610,7 +612,7 @@ class CustomsInwardController extends Controller
                 })
                 ->addColumn('actions', function ($row) {
                     $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}' data-arn='{$row->tr04_arn}'>Query</button>";
-                    $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_amount}'>Push Payment</button>";
+                    $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_charges}'>Push Payment</button>";
                     $viewBtn = "<a href='" . route('sample_history', ['id' => $row->tr04_sample_registration_id]) . "' class='btn btn-xs btn-outline-primary ms-1'>Track</a>";
                     return $queryBtn . $payBtn . $viewBtn;
                 })
@@ -659,7 +661,7 @@ class CustomsInwardController extends Controller
                 'tr06_reference_no' => 'PAY-' . $sample->tr04_arn,
                 'm07_customer_id'   => $sample->m07_customer_id,
                 'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
-                'tr06_payer_email'  => $sample->customer->m07_email ?? null,
+                'tr06_payer_email'  => $sample->customer->m07_email ?: 'customs-swift@textilescommittee.nic.in',
                 'tr06_amount'       => $amount,
                 'tr06_status'       => 'PENDING',
                 'tr06_created_by'   => Session::get('user_id') ?? 1,
@@ -677,8 +679,8 @@ class CustomsInwardController extends Controller
             ]);
 
             $sample->update([
-                'tr04_total_amount' => $amount,
-                'tr04_swift_status' => 'PAYMENT_REQUESTED',
+                'tr04_total_charges' => $amount,
+                'tr04_swift_status'  => 'PAYMENT_REQUESTED',
             ]);
 
             return response()->json([
