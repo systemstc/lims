@@ -722,8 +722,8 @@ class CustomsInwardController extends Controller
                 return response()->json(['success' => false, 'message' => 'This sample does not have a valid SWIFT ARN.'], 422);
             }
 
-            // Generate the actual LIMS Test Report PDF using TestResultController
-            $pdfResponse = app(TestResultController::class)->generateReport($sample->tr04_sample_registration_id);
+            // Generate the actual LIMS Test Report PDF using TestResultController (expects tr04_reference_id)
+            $pdfResponse = app(TestResultController::class)->generateReport($sample->tr04_reference_id);
             $pdfBytes = method_exists($pdfResponse, 'getContent') ? $pdfResponse->getContent() : '';
 
             if (!str_starts_with((string) $pdfBytes, '%PDF')) {
