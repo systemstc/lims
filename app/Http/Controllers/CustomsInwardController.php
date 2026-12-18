@@ -613,8 +613,9 @@ class CustomsInwardController extends Controller
                 ->addColumn('actions', function ($row) {
                     $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}' data-arn='{$row->tr04_arn}'>Query</button>";
                     $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_charges}'>Push Payment</button>";
+                    $rloBtn = "<button type='button' class='btn btn-xs btn-outline-info ms-1 rlo-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}'>Push Report</button>";
                     $viewBtn = "<a href='" . route('sample_history', ['id' => $row->tr04_sample_registration_id]) . "' class='btn btn-xs btn-outline-primary ms-1'>Track</a>";
-                    return $queryBtn . $payBtn . $viewBtn;
+                    return $queryBtn . $payBtn . $rloBtn . $viewBtn;
                 })
                 ->rawColumns(['be_info', 'lims_stage', 'swift_status_badge', 'actions'])
                 ->make(true);
@@ -694,6 +695,101 @@ class CustomsInwardController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to push payment request: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Generate/fetch the actual LIMS Test Report PDF for a sample and push it to SWIFT (API 2.13).
+     */
+    public function pushTestReport(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'sample_id' => 'required',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        try {
+            $sample = SampleRegistration::with(['customer', 'ro', 'sampleTests.test'])
+                ->where('tr04_sample_registration_id', $request->sample_id)
+                ->orWhere('tr04_reference_id', $request->sample_id)
+                ->firstOrFail();
+
+            if (empty($sample->tr04_arn)) {
+                return response()->json(['success' => false, 'message' => 'This sample does not have a valid SWIFT ARN.'], 422);
+            }
+
+            // Generate the actual LIMS Test Report PDF using TestResultController
+            $pdfResponse = app(TestResultController::class)->generateReport($sample->tr04_sample_registration_id);
+            $pdfBytes = method_exists($pdfResponse, 'getContent') ? $pdfResponse->getContent() : '';
+
+            if (!str_starts_with((string) $pdfBytes, '%PDF')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'LIMS Test Report PDF is not ready yet. Please complete test result entry & verification for this sample first.',
+                ], 422);
+            }
+
+            $testResults = DB::table('tr07_test_results')
+                ->where('tr04_reference_id', $sample->tr04_reference_id)
+                ->get();
+
+            $testParameters = [];
+            foreach ($testResults as $tr) {
+                $testParameters[] = [
+                    'testParameterName'  => $tr->tr07_test_name ?? $tr->m12_test_number ?? 'Test Parameter',
+                    'testParameterValue' => (string) ($tr->tr07_result_value ?? $tr->tr07_remarks ?? 'Completed'),
+                ];
+            }
+            if (empty($testParameters)) {
+                $testParameters[] = [
+                    'testParameterName'  => 'Lab Analysis',
+                    'testParameterValue' => 'Completed',
+                ];
+            }
+
+            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+            $response = Http::withoutVerifying()->timeout(20)->post("{$microserviceUrl}/api/v1/internal/rlo/release-noc", [
+                'arn'                         => $sample->tr04_arn,
+                'test_report_no'              => $sample->tr04_reference_id,
+                'release_order_date'          => date('Y-m-d'),
+                'customer_name'               => $sample->customer->m07_name ?? 'Customs Importer',
+                'customer_address'            => $sample->customer->m07_address ?? 'India',
+                'sample_forwarding_letter_no' => $sample->tr04_reference_no ?? $sample->tr04_reference_id,
+                'sample_forwarding_date'      => $sample->tr04_reference_date ? date('Y-m-d', strtotime($sample->tr04_reference_date)) : date('Y-m-d'),
+                'date_of_receipt_of_sample'   => $sample->created_at ? $sample->created_at->format('Y-m-d') : date('Y-m-d'),
+                'sample_description'          => $sample->tr04_sample_description ?? 'Textile Sample',
+                'lab_sample_no'               => $sample->tr04_reference_id,
+                'sample_characteristics'      => $sample->tr04_sample_description ?? 'Textile Fabric',
+                'date_of_performance_of_test' => date('d M Y'),
+                'ro_office_code_name'         => $sample->ro->m04_ro_code ?? 'AO000061',
+                'document_type'               => 'Final NOC',
+                'document_base64'             => base64_encode($pdfBytes),
+                'test_parameters'             => $testParameters,
+            ]);
+
+            if ($response->failed()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Middleware rejected Test Report push: ' . $response->body(),
+                ], $response->status());
+            }
+
+            $sample->update(['tr04_swift_status' => 'RELEASED_NOC']);
+
+            return response()->json([
+                'success'        => true,
+                'message'        => "Actual LIMS Test Report PDF queued for SWIFT (ARN: {$sample->tr04_arn}).",
+                'swift_response' => $response->json(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('CustomsInwardController@pushTestReport error: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to push test report: ' . $e->getMessage(),
             ], 500);
         }
     }

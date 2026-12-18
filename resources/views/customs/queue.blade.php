@@ -130,6 +130,31 @@ $(document).ready(function() {
             });
         });
     });
+
+    // Push Actual LIMS Test Report PDF to SWIFT (API 2.13)
+    $(document).on('click', '.rlo-btn', function() {
+        const sampleId = $(this).data('id');
+        const arn = $(this).data('arn');
+        Swal.fire({
+            title: 'Push Test Report to SWIFT?',
+            text: `This will send the actual LIMS Test Report PDF for ARN: ${arn}`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, Push Report',
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            Swal.fire({ title: 'Pushing Report...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            $.post("{{ route('customs.push_report') }}", {
+                _token: "{{ csrf_token() }}",
+                sample_id: sampleId
+            }).done(function(res) {
+                Swal.fire('Report Pushed', res.message || 'Dispatched to SWIFT.', 'success');
+                $('#customs_samples_table').DataTable().ajax.reload(null, false);
+            }).fail(function(xhr) {
+                Swal.fire('Error', xhr.responseJSON?.message || 'Failed to push test report.', 'error');
+            });
+        });
+    });
 });
 </script>
 @endsection
