@@ -734,7 +734,27 @@ class CustomsInwardController extends Controller
                     Session::put('ro_id', $previousRoId);
                 }
             }
-            $pdfBytes = method_exists($pdfResponse, 'getContent') ? $pdfResponse->getContent() : '';
+            // Extract PDF bytes (TestResultController returns BinaryFileResponse, StreamedResponse, or Response)
+            $pdfBytes = '';
+            if ($pdfResponse instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse) {
+                $pdfBytes = (string) file_get_contents($pdfResponse->getFile()->getPathname());
+            } elseif ($pdfResponse instanceof \Symfony\Component\HttpFoundation\StreamedResponse) {
+                ob_start();
+                $pdfResponse->sendContent();
+                $pdfBytes = (string) ob_get_clean();
+            } elseif (method_exists($pdfResponse, 'getContent')) {
+                $pdfBytes = (string) $pdfResponse->getContent();
+            }
+
+            if (!str_starts_with($pdfBytes, '%PDF')) {
+                $reportPath = DB::table('tr09_reports')
+                    ->where('tr04_reference_id', $sample->tr04_reference_id)
+                    ->where('tr09_is_current', 'YES')
+                    ->value('tr09_file_path');
+                if ($reportPath && file_exists(storage_path('app/public/' . $reportPath))) {
+                    $pdfBytes = (string) file_get_contents(storage_path('app/public/' . $reportPath));
+                }
+            }
 
             if (!str_starts_with((string) $pdfBytes, '%PDF')) {
                 return response()->json([
