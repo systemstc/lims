@@ -747,12 +747,33 @@ class CustomsInwardController extends Controller
             }
 
             if (!str_starts_with($pdfBytes, '%PDF')) {
-                $reportPath = DB::table('tr09_reports')
-                    ->where('tr04_reference_id', $sample->tr04_reference_id)
+                $report = \App\Models\TestReport::where('tr04_reference_id', $sample->tr04_reference_id)
                     ->where('tr09_is_current', 'YES')
-                    ->value('tr09_file_path');
-                if ($reportPath && file_exists(storage_path('app/public/' . $reportPath))) {
-                    $pdfBytes = (string) file_get_contents(storage_path('app/public/' . $reportPath));
+                    ->first();
+                if ($report && !empty($report->tr09_report_file_path) && file_exists(storage_path('app/public/' . $report->tr09_report_file_path))) {
+                    $pdfBytes = (string) file_get_contents(storage_path('app/public/' . $report->tr09_report_file_path));
+                }
+            }
+
+            if (!str_starts_with($pdfBytes, '%PDF')) {
+                Session::put('ro_id', $sample->m04_ro_id);
+                try {
+                    $previewResp = app(TestResultController::class)->previewReport($sample->tr04_reference_id);
+                    if ($previewResp instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse) {
+                        $pdfBytes = (string) file_get_contents($previewResp->getFile()->getPathname());
+                    } elseif ($previewResp instanceof \Symfony\Component\HttpFoundation\StreamedResponse) {
+                        ob_start();
+                        $previewResp->sendContent();
+                        $pdfBytes = (string) ob_get_clean();
+                    } elseif (method_exists($previewResp, 'getContent')) {
+                        $pdfBytes = (string) $previewResp->getContent();
+                    }
+                } finally {
+                    if ($previousRoId === null) {
+                        Session::forget('ro_id');
+                    } else {
+                        Session::put('ro_id', $previousRoId);
+                    }
                 }
             }
 
