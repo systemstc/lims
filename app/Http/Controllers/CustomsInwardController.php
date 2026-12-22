@@ -479,15 +479,17 @@ class CustomsInwardController extends Controller
 
             // 7. Update swift_middleware records if accessible
             try {
-                DB::connection('swift')->table('swift_be_items')
-                    ->where('boe_no', $request->boe_no)
-                    ->where('item_no', $request->item_no ?? 1)
-                    ->update([
-                        'arn'            => $arn,
-                        'lims_sample_id' => $registration->tr04_reference_id,
-                        'status'         => 'REGISTERED',
-                        'updated_at'     => now(),
-                    ]);
+                $swiftItemQuery = DB::connection('swift')->table('swift_be_items');
+                if (!empty($arn)) {
+                    $swiftItemQuery->where('arn', $arn);
+                } else {
+                    $swiftItemQuery->where('boe_no', $request->boe_no)
+                        ->where('item_no', $request->item_no ?? 1);
+                }
+                $swiftItemQuery->update([
+                    'lims_sample_id' => $registration->tr04_sample_registration_id,
+                    'updated_at'     => now(),
+                ]);
             } catch (\Throwable $swiftEx) {
                 Log::info("Could not update swift_middleware DB directly: " . $swiftEx->getMessage());
             }
@@ -625,9 +627,12 @@ class CustomsInwardController extends Controller
                 })
                 ->addColumn('actions', function ($row) {
                     $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}' data-arn='{$row->tr04_arn}'>Query</button>";
-                    $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_amount}'>Push Payment</button>";
+                    $repliesBtn = "<button type='button' class='btn btn-xs btn-outline-secondary ms-1 replies-btn' data-arn='{$row->tr04_arn}'>Replies</button>";
+                    $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_charges}'>Pay Link</button>";
+                    $invBtn = "<button type='button' class='btn btn-xs btn-outline-dark ms-1 inv-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_charges}'>Invoice</button>";
+                    $rloBtn = "<button type='button' class='btn btn-xs btn-outline-info ms-1 rlo-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}'>Push Report</button>";
                     $viewBtn = "<a href='" . route('sample_history', ['id' => $row->tr04_sample_registration_id]) . "' class='btn btn-xs btn-outline-primary ms-1'>Track</a>";
-                    return $queryBtn . $payBtn . $viewBtn;
+                    return $queryBtn . $repliesBtn . $payBtn . $invBtn . $rloBtn . $viewBtn;
                 })
                 ->rawColumns(['be_info', 'lims_stage', 'swift_status_badge', 'actions'])
                 ->make(true);
@@ -674,7 +679,7 @@ class CustomsInwardController extends Controller
                 'tr06_reference_no' => 'PAY-' . $sample->tr04_arn,
                 'm07_customer_id'   => $sample->m07_customer_id,
                 'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
-                'tr06_payer_email'  => $sample->customer->m07_email ?? null,
+                'tr06_payer_email'  => $sample->customer->m07_email ?: 'customs-swift@textilescommittee.nic.in',
                 'tr06_amount'       => $amount,
                 'tr06_status'       => 'PENDING',
                 'tr06_created_by'   => Session::get('user_id') ?? 1,
@@ -692,8 +697,8 @@ class CustomsInwardController extends Controller
             ]);
 
             $sample->update([
-                'tr04_total_amount' => $amount,
-                'tr04_swift_status' => 'PAYMENT_REQUESTED',
+                'tr04_total_charges' => $amount,
+                'tr04_swift_status'  => 'PAYMENT_REQUESTED',
             ]);
 
             return response()->json([
@@ -708,6 +713,274 @@ class CustomsInwardController extends Controller
                 'success' => false,
                 'message' => 'Failed to push payment request: ' . $e->getMessage(),
             ], 500);
+        }
+    }
+
+    /**
+     * Generate/fetch the actual LIMS Test Report PDF for a sample and push it to SWIFT (API 2.13).
+     */
+    public function pushTestReport(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'sample_id' => 'required',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        try {
+            $sample = SampleRegistration::with(['customer', 'ro', 'sampleTests.test'])
+                ->where('tr04_sample_registration_id', $request->sample_id)
+                ->orWhere('tr04_reference_id', $request->sample_id)
+                ->firstOrFail();
+
+            if (empty($sample->tr04_arn)) {
+                return response()->json(['success' => false, 'message' => 'This sample does not have a valid SWIFT ARN.'], 422);
+            }
+
+            // Generate the actual LIMS Test Report PDF using TestResultController (expects tr04_reference_id and matching Session ro_id)
+            $previousRoId = Session::get('ro_id');
+            Session::put('ro_id', $sample->m04_ro_id);
+            try {
+                $pdfResponse = app(TestResultController::class)->generateReport($sample->tr04_reference_id);
+            } finally {
+                if ($previousRoId === null) {
+                    Session::forget('ro_id');
+                } else {
+                    Session::put('ro_id', $previousRoId);
+                }
+            }
+            // Extract PDF bytes (TestResultController returns BinaryFileResponse, StreamedResponse, or Response)
+            $pdfBytes = '';
+            if ($pdfResponse instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse) {
+                $pdfBytes = (string) file_get_contents($pdfResponse->getFile()->getPathname());
+            } elseif ($pdfResponse instanceof \Symfony\Component\HttpFoundation\StreamedResponse) {
+                ob_start();
+                $pdfResponse->sendContent();
+                $pdfBytes = (string) ob_get_clean();
+            } elseif (method_exists($pdfResponse, 'getContent')) {
+                $pdfBytes = (string) $pdfResponse->getContent();
+            }
+
+            if (!str_starts_with($pdfBytes, '%PDF')) {
+                $report = \App\Models\TestReport::where('tr04_reference_id', $sample->tr04_reference_id)
+                    ->where('tr09_is_current', 'YES')
+                    ->first();
+                if ($report && !empty($report->tr09_report_file_path) && file_exists(storage_path('app/public/' . $report->tr09_report_file_path))) {
+                    $pdfBytes = (string) file_get_contents(storage_path('app/public/' . $report->tr09_report_file_path));
+                }
+            }
+
+            if (!str_starts_with($pdfBytes, '%PDF')) {
+                Session::put('ro_id', $sample->m04_ro_id);
+                try {
+                    $previewResp = app(TestResultController::class)->previewReport($sample->tr04_reference_id);
+                    if ($previewResp instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse) {
+                        $pdfBytes = (string) file_get_contents($previewResp->getFile()->getPathname());
+                    } elseif ($previewResp instanceof \Symfony\Component\HttpFoundation\StreamedResponse) {
+                        ob_start();
+                        $previewResp->sendContent();
+                        $pdfBytes = (string) ob_get_clean();
+                    } elseif (method_exists($previewResp, 'getContent')) {
+                        $pdfBytes = (string) $previewResp->getContent();
+                    }
+                } finally {
+                    if ($previousRoId === null) {
+                        Session::forget('ro_id');
+                    } else {
+                        Session::put('ro_id', $previousRoId);
+                    }
+                }
+            }
+
+            if (!str_starts_with((string) $pdfBytes, '%PDF')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'LIMS Test Report PDF is not ready yet. Please complete test result entry & verification for this sample first.',
+                ], 422);
+            }
+
+            $testResults = DB::table('tr07_test_results')
+                ->where('tr04_reference_id', $sample->tr04_reference_id)
+                ->get();
+
+            $testParameters = [];
+            foreach ($testResults as $tr) {
+                $testParameters[] = [
+                    'testParameterName'  => $tr->tr07_test_name ?? $tr->m12_test_number ?? 'Test Parameter',
+                    'testParameterValue' => (string) ($tr->tr07_result_value ?? $tr->tr07_remarks ?? 'Completed'),
+                ];
+            }
+            if (empty($testParameters)) {
+                $testParameters[] = [
+                    'testParameterName'  => 'Lab Analysis',
+                    'testParameterValue' => 'Completed',
+                ];
+            }
+
+            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+            $response = Http::withoutVerifying()->timeout(20)->post("{$microserviceUrl}/api/v1/internal/rlo/release-noc", [
+                'arn'                         => $sample->tr04_arn,
+                'test_report_no'              => $sample->tr04_reference_id,
+                'release_order_date'          => date('Y-m-d'),
+                'customer_name'               => $sample->customer->m07_name ?? 'Customs Importer',
+                'customer_address'            => $sample->customer->m07_address ?? 'India',
+                'sample_forwarding_letter_no' => $sample->tr04_reference_no ?? $sample->tr04_reference_id,
+                'sample_forwarding_date'      => $sample->tr04_reference_date ? date('Y-m-d', strtotime($sample->tr04_reference_date)) : date('Y-m-d'),
+                'date_of_receipt_of_sample'   => $sample->created_at ? $sample->created_at->format('Y-m-d') : date('Y-m-d'),
+                'sample_description'          => $sample->tr04_sample_description ?? 'Textile Sample',
+                'lab_sample_no'               => $sample->tr04_reference_id,
+                'sample_characteristics'      => $sample->tr04_sample_description ?? 'Textile Fabric',
+                'date_of_performance_of_test' => date('d M Y'),
+                'ro_office_code_name'         => $sample->ro->m04_ro_code ?? 'AO000061',
+                'document_type'               => 'Final NOC',
+                'document_base64'             => base64_encode($pdfBytes),
+                'test_parameters'             => $testParameters,
+            ]);
+
+            if ($response->failed()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Middleware rejected Test Report push: ' . $response->body(),
+                ], $response->status());
+            }
+
+            $sample->update(['tr04_swift_status' => 'RELEASED_NOC']);
+
+            return response()->json([
+                'success'        => true,
+                'message'        => "Actual LIMS Test Report PDF queued for SWIFT (ARN: {$sample->tr04_arn}).",
+                'swift_response' => $response->json(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('CustomsInwardController@pushTestReport error: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to push test report: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Generate GST Invoice PDF and push it to SWIFT (API 2.22).
+     */
+    public function pushInvoice(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'sample_id'      => 'required',
+            'transaction_id' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        try {
+            $sample = SampleRegistration::with('customer')
+                ->where('tr04_sample_registration_id', $request->sample_id)
+                ->orWhere('tr04_reference_id', $request->sample_id)
+                ->firstOrFail();
+
+            if (empty($sample->tr04_arn)) {
+                return response()->json(['success' => false, 'message' => 'Sample has no SWIFT ARN.'], 422);
+            }
+
+            $invoiceNo = 'INV-' . $sample->tr04_reference_id;
+            $amount = $sample->tr04_total_charges ?: 0;
+            $html = "<h2>Textiles Committee - Tax Invoice</h2>"
+                . "<p><strong>Invoice No:</strong> {$invoiceNo}<br>"
+                . "<strong>ARN:</strong> {$sample->tr04_arn}<br>"
+                . "<strong>BE No:</strong> {$sample->tr04_be_no}<br>"
+                . "<strong>Customer:</strong> " . e($sample->customer->m07_name ?? 'Customs Importer') . "<br>"
+                . "<strong>Transaction ID:</strong> " . e($request->transaction_id) . "<br>"
+                . "<strong>Amount (INR):</strong> {$amount}</p>";
+
+            $pdfBytes = \Barryvdh\DomPDF\Facade\Pdf::loadHTML($html)->output();
+
+            $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+            $response = Http::withoutVerifying()->timeout(20)->post("{$microserviceUrl}/api/v1/internal/invoice/send", [
+                'arn'             => $sample->tr04_arn,
+                'transaction_id'  => $request->transaction_id,
+                'invoice_no'      => $invoiceNo,
+                'document_base64' => base64_encode($pdfBytes),
+            ]);
+
+            return response()->json([
+                'success'        => $response->successful(),
+                'message'        => $response->successful() ? "Invoice {$invoiceNo} pushed to SWIFT." : ('SWIFT error: ' . $response->body()),
+                'swift_response' => $response->json(),
+            ], $response->successful() ? 200 : $response->status());
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Invoice push failed: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * Fetch ICEGATE Query Replies (API 2.12) & Raised Queries for an ARN.
+     */
+    public function viewQueryReplies(Request $request): JsonResponse
+    {
+        $arn = trim((string) $request->input('arn', ''));
+        if ($arn === '') {
+            return response()->json(['success' => false, 'message' => 'ARN is required.'], 422);
+        }
+
+        try {
+            $queries = DB::connection('swift')->table('swift_queries')
+                ->where('arn', $arn)
+                ->orderByDesc('id')
+                ->get();
+
+            $replies = DB::connection('swift')->table('swift_query_replies')
+                ->where('arn', $arn)
+                ->orderByDesc('id')
+                ->get();
+
+            return response()->json([
+                'success' => true,
+                'queries' => $queries,
+                'replies' => $replies,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Could not load replies: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * Trigger SWIFT Reconciliation / Pull APIs (2.3, 2.4, 2.6, 2.7, 2.20) from LIMS UI.
+     */
+    public function swiftReconcile(Request $request): JsonResponse
+    {
+        $action = $request->input('action');
+        $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+
+        $endpointMap = [
+            'be_reconcile'       => '/api/v1/internal/be/reconcile',
+            'be_repush_missing'  => '/api/v1/internal/be/repush-missing',
+            'doc_reconcile'      => '/api/v1/internal/doc/reconcile',
+            'doc_repush_missing' => '/api/v1/internal/doc/repush-missing',
+            'payment_pull'       => '/api/v1/internal/payment/pull',
+        ];
+
+        if (!isset($endpointMap[$action])) {
+            return response()->json(['success' => false, 'message' => 'Unknown reconciliation action.'], 422);
+        }
+
+        try {
+            $payload = $request->except(['_token', 'action']);
+            if ($action === 'doc_repush_missing' && is_string($payload['irns'] ?? null)) {
+                $payload['irns'] = array_values(array_filter(array_map('trim', explode(',', $payload['irns']))));
+            }
+
+            $response = Http::withoutVerifying()->timeout(30)->post("{$microserviceUrl}{$endpointMap[$action]}", $payload);
+
+            return response()->json([
+                'success'        => $response->successful(),
+                'swift_response' => $response->json() ?? $response->body(),
+            ], $response->successful() ? 200 : $response->status());
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'SWIFT request failed: ' . $e->getMessage()], 500);
         }
     }
 

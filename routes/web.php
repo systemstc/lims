@@ -205,6 +205,10 @@ Route::middleware(['access_control'])->group(function () {
     Route::post('customs/register', [CustomsInwardController::class, 'registerSample'])->name('customs.register');
     Route::post('customs/raise-query', [CustomsInwardController::class, 'raiseSwiftQuery'])->name('customs.query');
     Route::post('customs/push-payment', [CustomsInwardController::class, 'pushPaymentRequest'])->name('customs.push_payment');
+    Route::post('customs/push-report', [CustomsInwardController::class, 'pushTestReport'])->name('customs.push_report');
+    Route::post('customs/push-invoice', [CustomsInwardController::class, 'pushInvoice'])->name('customs.push_invoice');
+    Route::get('customs/query-replies', [CustomsInwardController::class, 'viewQueryReplies'])->name('customs.query_replies');
+    Route::post('customs/reconcile', [CustomsInwardController::class, 'swiftReconcile'])->name('customs.reconcile');
     Route::get('customs/queue', [CustomsInwardController::class, 'customsQueue'])->name('customs.queue');
 
     // ISO/IEC 17025 Clause 7.1 Contract Review Routes (Lab In-Charge / Technical Manager)
