@@ -192,12 +192,27 @@ class CustomsInwardController extends Controller
                     ];
                 })->values()->toArray();
 
-                // Extract suggested tests from payload (no hardcoded defaults)
+                // Extract suggested tests from payload (testMemoDetails.testInstruction, suggestedTests, testParameters)
                 $suggestedTestNames = [];
                 if (!empty($rawPayload['suggestedTests']) && is_array($rawPayload['suggestedTests'])) {
                     $suggestedTestNames = $rawPayload['suggestedTests'];
                 } elseif (!empty($rawPayload['testParameters']) && is_array($rawPayload['testParameters'])) {
                     $suggestedTestNames = array_column($rawPayload['testParameters'], 'testName');
+                } elseif (!empty($rawPayload['testMemoDetails']) && is_array($rawPayload['testMemoDetails'])) {
+                    $ignorePlaceholders = ['TEST ENTRY', 'TEST REQUIRED', 'CHECK', 'TESTING', 'NA', 'N/A'];
+                    foreach ($rawPayload['testMemoDetails'] as $memo) {
+                        $instr = trim((string) ($memo['testInstruction'] ?? ''));
+                        if ($instr === '' || in_array(strtoupper($instr), $ignorePlaceholders, true)) {
+                            continue;
+                        }
+                        foreach (preg_split('/[,;\n]+/', $instr) as $part) {
+                            $clean = trim($part);
+                            if ($clean !== '' && !in_array(strtoupper($clean), $ignorePlaceholders, true)) {
+                                $suggestedTestNames[] = $clean;
+                            }
+                        }
+                    }
+                    $suggestedTestNames = array_values(array_unique($suggestedTestNames));
                 }
 
                 // Match suggested tests against LIMS m12_tests
