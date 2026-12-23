@@ -155,7 +155,7 @@ $(document).ready(function() {
             $.post("{{ route('customs.query') }}", {
                 _token: "{{ csrf_token() }}",
                 sample_id: sampleId,
-                query_scope: 'OTHER',
+                query_scope: 'SAMPLE_CLARIFICATION',
                 query_reason: result.value
             }).done(function(res) {
                 Swal.fire('Query Sent', res.message || 'Dispatched to SWIFT.', 'success');

@@ -525,7 +525,7 @@ class CustomsInwardController extends Controller
         $request->validate([
             'sample_id'    => 'required',
             'query_reason' => 'required|string|min:5|max:1000',
-            'query_scope'  => 'required|in:SAMPLE_CLARIFICATION,TEST_AMENDMENT,DOCUMENTS_REQUIRED',
+            'query_scope'  => 'required|in:SAMPLE_CLARIFICATION,TEST_AMENDMENT,DOCUMENTS_REQUIRED,OTHER',
         ]);
 
         try {
