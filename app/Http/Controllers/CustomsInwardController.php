@@ -982,7 +982,7 @@ class CustomsInwardController extends Controller
                 $payload['irns'] = array_values(array_filter(array_map('trim', explode(',', $payload['irns']))));
             }
 
-            $response = Http::withoutVerifying()->timeout(30)->post("{$microserviceUrl}{$endpointMap[$action]}", $payload);
+            $response = Http::withoutVerifying()->acceptJson()->timeout(30)->post("{$microserviceUrl}{$endpointMap[$action]}", $payload);
 
             return response()->json([
                 'success'        => $response->successful(),
