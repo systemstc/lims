@@ -565,6 +565,15 @@ class CustomsInwardController extends Controller
                     'officer_id'        => (string) (Session::get('user_id') ?? 'TC001'),
                     'officer_name'      => (string) (Session::get('name') ?? 'TC Lab Officer'),
                 ]);
+
+                if ($res->failed()) {
+                    return response()->json([
+                        'success'        => false,
+                        'message'        => 'SWIFT Query Push failed: ' . ($res->json('message') ?? $res->body()),
+                        'swift_response' => $res->json(),
+                    ], $res->status() ?: 502);
+                }
+
                 $swiftResponse = $res->json();
             }
 
