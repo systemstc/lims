@@ -700,11 +700,22 @@ class CustomsInwardController extends Controller
             $paymentUrl = route('payment.link.show', ['token' => $token]);
 
             $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
-            $response = Http::withoutVerifying()->timeout(15)->post("{$microserviceUrl}/api/v1/internal/payment/request", [
-                'arn'          => $sample->tr04_arn,
-                'amount'       => $amount,
-                'payment_link' => $paymentUrl,
+            $response = Http::withoutVerifying()->acceptJson()->timeout(15)->post("{$microserviceUrl}/api/v1/internal/payment/request", [
+                'arn'                => $sample->tr04_arn,
+                'boe_no'             => $sample->tr04_be_no ? (string) $sample->tr04_be_no : null,
+                'amount'             => $amount,
+                'payment_link'       => $paymentUrl,
+                'payment_purpose'    => 'For clearing the payment details from PGA',
+                'application_status' => 'Approved for the payment of Item',
             ]);
+
+            if ($response->failed()) {
+                return response()->json([
+                    'success'        => false,
+                    'message'        => 'SWIFT Payment Push failed: ' . ($response->json('message') ?? ($response->json('swift_body.errors.0') ?? $response->body())),
+                    'swift_response' => $response->json(),
+                ], $response->status() ?: 502);
+            }
 
             $sample->update([
                 'tr04_total_charges' => $amount,
