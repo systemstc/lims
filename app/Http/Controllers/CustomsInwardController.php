@@ -637,11 +637,12 @@ class CustomsInwardController extends Controller
                 ->addColumn('actions', function ($row) {
                     $queryBtn = "<button type='button' class='btn btn-xs btn-outline-warning query-btn' data-id='{$row->tr04_sample_registration_id}' data-be='{$row->tr04_be_no}' data-arn='{$row->tr04_arn}'>Query</button>";
                     $repliesBtn = "<button type='button' class='btn btn-xs btn-outline-secondary ms-1 replies-btn' data-arn='{$row->tr04_arn}'>Replies</button>";
+                    $docsBtn = "<button type='button' class='btn btn-xs btn-outline-secondary ms-1 docs-btn' data-be='{$row->tr04_be_no}'>Docs</button>";
                     $payBtn = "<button type='button' class='btn btn-xs btn-outline-success ms-1 pay-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_charges}'>Pay Link</button>";
                     $invBtn = "<button type='button' class='btn btn-xs btn-outline-dark ms-1 inv-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}' data-amount='{$row->tr04_total_charges}'>Invoice</button>";
                     $rloBtn = "<button type='button' class='btn btn-xs btn-outline-info ms-1 rlo-btn' data-id='{$row->tr04_sample_registration_id}' data-arn='{$row->tr04_arn}'>Push Report</button>";
                     $viewBtn = "<a href='" . route('sample_history', ['id' => $row->tr04_sample_registration_id]) . "' class='btn btn-xs btn-outline-primary ms-1'>Track</a>";
-                    return $queryBtn . $repliesBtn . $payBtn . $invBtn . $rloBtn . $viewBtn;
+                    return $queryBtn . $repliesBtn . $docsBtn . $payBtn . $invBtn . $rloBtn . $viewBtn;
                 })
                 ->rawColumns(['be_info', 'lims_stage', 'swift_status_badge', 'actions'])
                 ->make(true);
@@ -954,6 +955,47 @@ class CustomsInwardController extends Controller
         } catch (\Throwable $e) {
             return response()->json(['success' => false, 'message' => 'Could not load replies: ' . $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * List SWIFT Supporting Documents (API 2.5 / 2.7) for a BE No.
+     */
+    public function viewSupportingDocs(Request $request): JsonResponse
+    {
+        $boeNo = trim((string) $request->input('be_no', ''));
+        if ($boeNo === '') {
+            return response()->json(['success' => false, 'message' => 'BE No is required.'], 422);
+        }
+
+        try {
+            $docs = DB::connection('swift')->table('swift_supporting_docs')
+                ->where('boe_no', $boeNo)
+                ->select('id', 'boe_no', 'boe_date', 'site_id', 'irn_num', 'doc_type', 'doc_name', 'file_size_bytes', 'created_at')
+                ->orderByDesc('id')
+                ->get();
+
+            return response()->json(['success' => true, 'docs' => $docs]);
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Could not load supporting documents: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * Stream a supporting document PDF from SWIFT middleware to the browser.
+     */
+    public function downloadSupportingDoc(int $id)
+    {
+        $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
+        $response = Http::withoutVerifying()->timeout(30)->get("{$microserviceUrl}/api/v1/internal/doc/download/{$id}");
+
+        if ($response->failed()) {
+            abort($response->status() ?: 404, 'Supporting document not found.');
+        }
+
+        return response($response->body(), 200, [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => $response->header('Content-Disposition') ?: 'inline; filename="document_' . $id . '.pdf"',
+        ]);
     }
 
     /**

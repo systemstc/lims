@@ -208,6 +208,8 @@ Route::middleware(['access_control'])->group(function () {
     Route::post('customs/push-report', [CustomsInwardController::class, 'pushTestReport'])->name('customs.push_report');
     Route::post('customs/push-invoice', [CustomsInwardController::class, 'pushInvoice'])->name('customs.push_invoice');
     Route::get('customs/query-replies', [CustomsInwardController::class, 'viewQueryReplies'])->name('customs.query_replies');
+    Route::get('customs/docs', [CustomsInwardController::class, 'viewSupportingDocs'])->name('customs.docs');
+    Route::get('customs/docs/download/{id}', [CustomsInwardController::class, 'downloadSupportingDoc'])->name('customs.docs.download');
     Route::post('customs/reconcile', [CustomsInwardController::class, 'swiftReconcile'])->name('customs.reconcile');
     Route::get('customs/queue', [CustomsInwardController::class, 'customsQueue'])->name('customs.queue');
 

@@ -223,6 +223,35 @@ $(document).ready(function() {
         });
     });
 
+    // View Supporting Documents pushed by SWIFT (API 2.5 / 2.7)
+    $(document).on('click', '.docs-btn', function() {
+        const beNo = $(this).data('be');
+        $.get("{{ route('customs.docs') }}", { be_no: beNo }).done(function(res) {
+            let html = '<div class="text-start">';
+            if (res.docs && res.docs.length) {
+                html += '<div class="list-group">';
+                res.docs.forEach(d => {
+                    const sizeKb = d.file_size_bytes ? `${Math.round(d.file_size_bytes / 1024)} KB` : '';
+                    const url = `{{ url('customs/docs/download') }}/${d.id}`;
+                    html += `<div class="list-group-item d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="fw-semibold">${d.doc_name || 'Document'}</div>
+                            <small class="text-muted">IRN: ${d.irn_num} | Type: ${d.doc_type} ${sizeKb ? '| ' + sizeKb : ''}</small>
+                        </div>
+                        <a href="${url}" target="_blank" class="btn btn-sm btn-primary ms-2">View PDF</a>
+                    </div>`;
+                });
+                html += '</div>';
+            } else {
+                html += '<p class="text-muted mb-0">No supporting documents received for BE ' + beNo + ' yet.</p>';
+            }
+            html += '</div>';
+            Swal.fire({ title: `Supporting Docs — BE ${beNo}`, html: html, width: 680 });
+        }).fail(function(xhr) {
+            Swal.fire('Error', xhr.responseJSON?.message || 'Failed to load supporting documents.', 'error');
+        });
+    });
+
     // View Query Replies (API 2.12)
     $(document).on('click', '.replies-btn', function() {
         const arn = $(this).data('arn');
