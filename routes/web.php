@@ -204,8 +204,10 @@ Route::middleware(['access_control'])->group(function () {
     Route::get('customs/search-tests', [CustomsInwardController::class, 'searchLimsTests'])->name('customs.search_tests');
     Route::post('customs/register', [CustomsInwardController::class, 'registerSample'])->name('customs.register');
     Route::post('customs/raise-query', [CustomsInwardController::class, 'raiseSwiftQuery'])->name('customs.query');
+    Route::get('customs/payment-preview', [CustomsInwardController::class, 'getPaymentPreview'])->name('customs.payment_preview');
     Route::post('customs/push-payment', [CustomsInwardController::class, 'pushPaymentRequest'])->name('customs.push_payment');
     Route::post('customs/push-report', [CustomsInwardController::class, 'pushTestReport'])->name('customs.push_report');
+    Route::get('customs/invoice-preview', [CustomsInwardController::class, 'getInvoicePreview'])->name('customs.invoice_preview');
     Route::post('customs/push-invoice', [CustomsInwardController::class, 'pushInvoice'])->name('customs.push_invoice');
     Route::get('customs/query-replies', [CustomsInwardController::class, 'viewQueryReplies'])->name('customs.query_replies');
     Route::get('customs/docs', [CustomsInwardController::class, 'viewSupportingDocs'])->name('customs.docs');
@@ -494,6 +496,12 @@ Route::post('/payment/link/{token}/initiate', [PayUController::class, 'initiateL
 Route::post('/payment/payu/webhook', [PayUController::class, 'handleWebhook'])
     ->withoutMiddleware($payuStatelessMiddleware)
     ->name('payment.payu.webhook');
+
+// Internal SWIFT Middleware -> LIMS Payment Hooks (API 2.17 & 2.18)
+Route::post('/api/v1/swift/payment/initiate-gst', [CustomsInwardController::class, 'swiftInitiateGstPayment'])
+    ->withoutMiddleware($payuStatelessMiddleware);
+Route::post('/api/v1/swift/payment/verify', [CustomsInwardController::class, 'swiftVerifyPayment'])
+    ->withoutMiddleware($payuStatelessMiddleware);
 
 
 Route::get('/get-all-samples-data', [AllottmentController::class, 'getAllSamplesData'])->name('get_all_samples_data');

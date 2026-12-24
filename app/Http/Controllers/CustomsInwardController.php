@@ -652,13 +652,61 @@ class CustomsInwardController extends Controller
     }
 
     /**
-     * Generate a real PayU payment link for a Customs ARN/sample and push it to SWIFT (API 2.17).
+     * Return pre-filled real BE/Sample payment details for UI review/edit before pushing API 2.16.
+     */
+    public function getPaymentPreview(Request $request): JsonResponse
+    {
+        $sample = SampleRegistration::where('tr04_sample_registration_id', $request->sample_id)
+            ->orWhere('tr04_reference_id', $request->sample_id)
+            ->firstOrFail();
+
+        $hsnCode = '';
+        $boeNo = (string) ($sample->tr04_be_no ?? '');
+        try {
+            $beItem = DB::connection('swift')->table('swift_be_items')
+                ->where('arn', trim((string) $sample->tr04_arn))
+                ->first();
+            if ($beItem) {
+                $hsnCode = (string) ($beItem->cth_no ?? '');
+                $boeNo = $boeNo ?: (string) ($beItem->boe_no ?? '');
+            }
+        } catch (\Throwable $e) {
+        }
+
+        $amount = number_format((float) ($sample->tr04_total_charges ?: 1500), 2, '.', '');
+
+        return response()->json([
+            'success' => true,
+            'data'    => [
+                'sample_id'           => $sample->tr04_sample_registration_id,
+                'boe_no'              => $boeNo,
+                'arn'                 => trim((string) $sample->tr04_arn),
+                'amount'              => $amount,
+                'payment_purpose'     => 'For clearing the payment details from PGA',
+                'application_status'  => 'Approved for the payment of Item',
+                'hsn_code'            => $hsnCode,
+                'product_description' => trim((string) ($sample->tr04_sample_description ?? '')),
+                'no_of_sample'        => (string) ($sample->tr04_number_of_samples ?: 1),
+                'total_amount'        => $amount,
+            ],
+        ]);
+    }
+
+    /**
+     * Push payment details to SWIFT (API 2.16 nocPaymentDetails).
      */
     public function pushPaymentRequest(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'sample_id' => 'required',
-            'amount'    => 'required|numeric|min:1',
+            'sample_id'           => 'required',
+            'amount'              => 'required|numeric|min:0.01',
+            'boe_no'              => 'nullable|string',
+            'payment_purpose'     => 'nullable|string',
+            'application_status'  => 'nullable|string',
+            'hsn_code'            => 'nullable|string',
+            'product_description' => 'nullable|string',
+            'no_of_sample'        => 'nullable|string',
+            'total_amount'        => 'nullable|numeric|min:0.01',
         ]);
 
         if ($validator->fails()) {
@@ -682,31 +730,30 @@ class CustomsInwardController extends Controller
             }
 
             $amount = round((float) $request->amount, 2);
-            $token = Str::random(40);
-
-            PaymentLink::create([
-                'tr06_token'        => $token,
-                'tr06_reference_no' => 'PAY-' . $sample->tr04_arn,
-                'm07_customer_id'   => $sample->m07_customer_id,
-                'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
-                'tr06_payer_email'  => $sample->customer->m07_email ?: 'customs-swift@textilescommittee.nic.in',
-                'tr06_amount'       => $amount,
-                'tr06_status'       => 'PENDING',
-                'tr06_created_by'   => Session::get('user_id') ?? 1,
-                'tr06_expires_at'   => now()->addDays(7),
-                'tr06_sent_at'      => now(),
-            ]);
-
-            $paymentUrl = route('payment.link.show', ['token' => $token]);
+            $totalAmount = round((float) ($request->total_amount ?: $amount), 2);
+            $boeNo = trim((string) ($request->boe_no ?: $sample->tr04_be_no));
+            $paymentPurpose = trim((string) ($request->payment_purpose ?: 'For clearing the payment details from PGA'));
+            $applicationStatus = trim((string) ($request->application_status ?: 'Approved for the payment of Item'));
+            $hsnCode = trim((string) ($request->hsn_code ?? ''));
+            $productDesc = trim((string) ($request->product_description ?: $sample->tr04_sample_description));
+            $noOfSample = trim((string) ($request->no_of_sample ?: ($sample->tr04_number_of_samples ?: 1)));
 
             $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
             $response = Http::withoutVerifying()->acceptJson()->timeout(15)->post("{$microserviceUrl}/api/v1/internal/payment/request", [
-                'arn'                => $sample->tr04_arn,
-                'boe_no'             => $sample->tr04_be_no ? (string) $sample->tr04_be_no : null,
-                'amount'             => $amount,
-                'payment_link'       => $paymentUrl,
-                'payment_purpose'    => 'For clearing the payment details from PGA',
-                'application_status' => 'Approved for the payment of Item',
+                'arn'                 => trim($sample->tr04_arn),
+                'boe_no'              => $boeNo ?: null,
+                'amount'              => $amount,
+                'payment_purpose'     => $paymentPurpose,
+                'application_status'  => $applicationStatus,
+                'hsn_code'            => $hsnCode ?: null,
+                'product_description' => $productDesc ?: null,
+                'no_of_sample'        => $noOfSample,
+                'payment_details_array' => [[
+                    'hsnCode'            => $hsnCode,
+                    'productDescription' => $productDesc,
+                    'noOfSample'         => $noOfSample,
+                    'totalAmount'        => number_format($totalAmount, 2, '.', ''),
+                ]],
             ]);
 
             if ($response->failed()) {
@@ -724,8 +771,7 @@ class CustomsInwardController extends Controller
 
             return response()->json([
                 'success'        => true,
-                'message'        => "Real PayU payment link generated and pushed to SWIFT for ARN {$sample->tr04_arn}.",
-                'payment_link'   => $paymentUrl,
+                'message'        => "Payment details pushed to SWIFT for ARN {$sample->tr04_arn} (API 2.16). Awaiting GST details (API 2.17) to issue PayU link.",
                 'swift_response' => $response->json(),
             ]);
         } catch (\Throwable $e) {
@@ -884,13 +930,132 @@ class CustomsInwardController extends Controller
     }
 
     /**
-     * Generate GST Invoice PDF and push it to SWIFT (API 2.22).
+     * Internal webhook (called by SWIFT middleware for API 2.17 GST Detail API):
+     * Saves GST details and generates a real PayU payment link + uniqueTransactionId.
+     */
+    public function swiftInitiateGstPayment(Request $request): JsonResponse
+    {
+        $expectedSecret = env('SWIFT_LIMS_SECRET', 'tc_lims_secret_key_2026');
+        if ($request->header('X-LIMS-KEY') !== $expectedSecret) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
+        $arn = trim((string) $request->input('arn', ''));
+        $sample = SampleRegistration::with('customer')
+            ->where('tr04_arn', $arn)
+            ->first();
+
+        $amount = (float) ($request->input('amount') ?: ($sample?->tr04_total_charges ?: 1500));
+        $token = Str::random(40);
+        $uniqueTransactionId = 'TXN' . date('YmdHis') . random_int(100, 999);
+
+        if ($sample) {
+            PaymentLink::create([
+                'tr06_token'        => $token,
+                'tr06_reference_no' => $uniqueTransactionId,
+                'm07_customer_id'   => $sample->m07_customer_id,
+                'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
+                'tr06_payer_email'  => $sample->customer->m07_email ?: 'customs-swift@textilescommittee.nic.in',
+                'tr06_amount'       => $amount,
+                'tr06_status'       => 'PENDING',
+                'tr06_created_by'   => 1,
+                'tr06_expires_at'   => now()->addDays(7),
+                'tr06_sent_at'      => now(),
+            ]);
+
+            if ($request->filled('gst_number') && $sample->customer) {
+                $sample->customer->update([
+                    'm07_gst_no' => trim((string) $request->input('gst_number')),
+                ]);
+            }
+
+            $sample->update(['tr04_swift_status' => 'PAYMENT_LINK_ISSUED']);
+        }
+
+        return response()->json([
+            'success'             => true,
+            'paymentlink'         => route('payment.link.show', ['token' => $token]),
+            'uniqueTransactionId' => $uniqueTransactionId,
+            'amount'              => $amount,
+        ]);
+    }
+
+    /**
+     * Internal webhook (called by SWIFT middleware for API 2.18 Payment Verification API):
+     * Returns PayU/LIMS payment transaction status for a given uniqueTransactionId / ARN.
+     */
+    public function swiftVerifyPayment(Request $request): JsonResponse
+    {
+        $expectedSecret = env('SWIFT_LIMS_SECRET', 'tc_lims_secret_key_2026');
+        if ($request->header('X-LIMS-KEY') !== $expectedSecret) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
+        $txnId = trim((string) $request->input('unique_transaction_id', ''));
+        $arn = trim((string) $request->input('arn', ''));
+
+        $link = PaymentLink::where('tr06_reference_no', $txnId)->first();
+        if (!$link && $arn !== '') {
+            $link = PaymentLink::where('tr06_reference_no', 'PAY-' . $arn)->orderByDesc('tr06_id')->first();
+        }
+
+        $rawStatus = strtoupper((string) ($link?->tr06_status ?? 'PENDING'));
+        $status = match ($rawStatus) {
+            'PAID', 'SUCCESS', 'CAPTURED' => 'SUCCESS',
+            'FAILED', 'FAILURE', 'CANCELLED', 'EXPIRED' => 'FAILED',
+            default => 'PENDING',
+        };
+
+        return response()->json([
+            'success'                  => true,
+            'paymentTransactionStatus' => $status,
+        ]);
+    }
+
+    /**
+     * Load captured GST details & transaction ID for Accounts Invoice Upload modal (API 2.19).
+     */
+    public function getInvoicePreview(Request $request): JsonResponse
+    {
+        $sample = SampleRegistration::where('tr04_sample_registration_id', $request->sample_id)
+            ->orWhere('tr04_reference_id', $request->sample_id)
+            ->firstOrFail();
+
+        $payment = null;
+        try {
+            $payment = DB::connection('swift')->table('swift_payments')
+                ->where('arn', trim((string) $sample->tr04_arn))
+                ->orderByDesc('id')
+                ->first();
+        } catch (\Throwable $e) {
+        }
+
+        return response()->json([
+            'success' => true,
+            'data'    => [
+                'sample_id'             => $sample->tr04_sample_registration_id,
+                'arn'                   => trim((string) $sample->tr04_arn),
+                'boe_no'                => (string) ($payment?->boe_no ?? $sample->tr04_be_no ?? ''),
+                'unique_transaction_id' => (string) ($payment?->unique_transaction_id ?? $payment?->transaction_id ?? ''),
+                'gst_number'            => (string) ($payment?->gst_number ?? ''),
+                'gst_holder_name'       => (string) ($payment?->gst_holder_name ?? ''),
+                'gst_holder_address'    => (string) ($payment?->gst_holder_address ?? ''),
+                'payment_status'        => (string) ($payment?->payment_status ?? 'INITIATED'),
+            ],
+        ]);
+    }
+
+    /**
+     * Upload Accounts-prepared GST Invoice PDF and push it to SWIFT (API 2.19 nocGstInvoiceArray).
      */
     public function pushInvoice(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'sample_id'      => 'required',
-            'transaction_id' => 'required|string',
+            'sample_id'                  => 'required',
+            'transaction_id'             => 'required|string',
+            'boe_no'                     => 'nullable|string',
+            'payment_transaction_status' => 'nullable|string',
+            'invoice_pdf'                => 'required|file|mimes:pdf|max:10240',
         ]);
 
         if ($validator->fails()) {
@@ -908,23 +1073,16 @@ class CustomsInwardController extends Controller
             }
 
             $invoiceNo = 'INV-' . $sample->tr04_reference_id;
-            $amount = $sample->tr04_total_charges ?: 0;
-            $html = "<h2>Textiles Committee - Tax Invoice</h2>"
-                . "<p><strong>Invoice No:</strong> {$invoiceNo}<br>"
-                . "<strong>ARN:</strong> {$sample->tr04_arn}<br>"
-                . "<strong>BE No:</strong> {$sample->tr04_be_no}<br>"
-                . "<strong>Customer:</strong> " . e($sample->customer->m07_name ?? 'Customs Importer') . "<br>"
-                . "<strong>Transaction ID:</strong> " . e($request->transaction_id) . "<br>"
-                . "<strong>Amount (INR):</strong> {$amount}</p>";
-
-            $pdfBytes = \Barryvdh\DomPDF\Facade\Pdf::loadHTML($html)->output();
+            $pdfBytes = file_get_contents($request->file('invoice_pdf')->getRealPath());
 
             $microserviceUrl = config('services.swift.url', env('SWIFT_MICROSERVICE_URL', 'https://uat.tclims.in/swift-api'));
-            $response = Http::withoutVerifying()->timeout(20)->post("{$microserviceUrl}/api/v1/internal/invoice/send", [
-                'arn'             => $sample->tr04_arn,
-                'transaction_id'  => $request->transaction_id,
-                'invoice_no'      => $invoiceNo,
-                'document_base64' => base64_encode($pdfBytes),
+            $response = Http::withoutVerifying()->acceptJson()->timeout(20)->post("{$microserviceUrl}/api/v1/internal/invoice/send", [
+                'arn'                        => trim($sample->tr04_arn),
+                'boe_no'                     => trim((string) ($request->boe_no ?: $sample->tr04_be_no)),
+                'transaction_id'             => trim((string) $request->transaction_id),
+                'payment_transaction_status' => trim((string) ($request->payment_transaction_status ?: 'Success')),
+                'invoice_no'                 => $invoiceNo,
+                'document_base64'            => base64_encode($pdfBytes),
             ]);
 
             return response()->json([

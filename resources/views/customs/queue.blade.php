@@ -166,35 +166,82 @@ $(document).ready(function() {
         });
     });
 
-    // Push Real PayU Payment Link to SWIFT (API 2.17)
+    // Push Payment Details to SWIFT (API 2.16 nocPaymentDetails) with editable preview
     $(document).on('click', '.pay-btn', function() {
         const sampleId = $(this).data('id');
-        const arn = $(this).data('arn');
-        const defaultAmt = $(this).data('amount') || 1500;
-        Swal.fire({
-            title: 'Push Payment Link to SWIFT',
-            text: `ARN: ${arn}`,
-            input: 'number',
-            inputValue: defaultAmt,
-            inputLabel: 'Testing Fee Amount (INR)',
-            showCancelButton: true,
-            confirmButtonText: 'Generate PayU Link & Push',
-        }).then((result) => {
-            if (!result.isConfirmed || !result.value) return;
-            $.post("{{ route('customs.push_payment') }}", {
-                _token: "{{ csrf_token() }}",
-                sample_id: sampleId,
-                amount: result.value
-            }).done(function(res) {
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Payment Link Pushed',
-                    html: `<p>${res.message}</p><small><a href="${res.payment_link}" target="_blank">${res.payment_link}</a></small>`
+        Swal.fire({ title: 'Loading Payment Details...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+        $.get("{{ route('customs.payment_preview') }}", { sample_id: sampleId }).done(function(preview) {
+            const d = preview.data;
+            Swal.fire({
+                title: 'Push Payment Details (API 2.16)',
+                width: 680,
+                html: `
+                    <div class="text-start row g-2 small">
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">BE No (boeNo)</label>
+                            <input id="pay_boe_no" class="form-control form-control-sm" value="${d.boe_no || ''}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">ARN (arn)</label>
+                            <input id="pay_arn" class="form-control form-control-sm" value="${d.arn || ''}" readonly>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">Payment Amount (paymentAmount)</label>
+                            <input id="pay_amount" type="number" step="0.01" class="form-control form-control-sm" value="${d.amount || ''}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">HSN / CTH Code (hsnCode)</label>
+                            <input id="pay_hsn" class="form-control form-control-sm" value="${d.hsn_code || ''}">
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label mb-1">Payment Purpose (paymentPurpose)</label>
+                            <input id="pay_purpose" class="form-control form-control-sm" value="${d.payment_purpose || ''}">
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label mb-1">Application Status (applicationStatus)</label>
+                            <input id="pay_status" class="form-control form-control-sm" value="${d.application_status || ''}">
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label mb-1">Product Description (productDescription)</label>
+                            <input id="pay_desc" class="form-control form-control-sm" value="${(d.product_description || '').replace(/"/g, '&quot;')}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">No. of Samples (noOfSample)</label>
+                            <input id="pay_samples" type="number" min="1" class="form-control form-control-sm" value="${d.no_of_sample || '1'}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">Item Total Amount (totalAmount)</label>
+                            <input id="pay_total" type="number" step="0.01" class="form-control form-control-sm" value="${d.total_amount || ''}">
+                        </div>
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: 'Push to SWIFT (2.16)',
+                preConfirm: () => ({
+                    _token: "{{ csrf_token() }}",
+                    sample_id: sampleId,
+                    boe_no: $('#pay_boe_no').val(),
+                    amount: $('#pay_amount').val(),
+                    hsn_code: $('#pay_hsn').val(),
+                    payment_purpose: $('#pay_purpose').val(),
+                    application_status: $('#pay_status').val(),
+                    product_description: $('#pay_desc').val(),
+                    no_of_sample: $('#pay_samples').val(),
+                    total_amount: $('#pay_total').val()
+                })
+            }).then((result) => {
+                if (!result.isConfirmed) return;
+                Swal.fire({ title: 'Pushing to SWIFT...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                $.post("{{ route('customs.push_payment') }}", result.value).done(function(res) {
+                    Swal.fire('Payment Details Pushed', res.message || 'Dispatched to SWIFT.', 'success');
+                    $('#customs_samples_table').DataTable().ajax.reload(null, false);
+                }).fail(function(xhr) {
+                    Swal.fire('Error', xhr.responseJSON?.message || 'Failed to push payment details.', 'error');
                 });
-                $('#customs_samples_table').DataTable().ajax.reload(null, false);
-            }).fail(function(xhr) {
-                Swal.fire('Error', xhr.responseJSON?.message || 'Failed to push payment link.', 'error');
             });
+        }).fail(function(xhr) {
+            Swal.fire('Error', xhr.responseJSON?.message || 'Could not load payment preview.', 'error');
         });
     });
 
@@ -275,30 +322,81 @@ $(document).ready(function() {
         });
     });
 
-    // Push GST Invoice PDF to SWIFT (API 2.22)
+    // Push Accounts-uploaded GST Invoice PDF to SWIFT (API 2.19 nocGstInvoiceArray)
     $(document).on('click', '.inv-btn', function() {
         const sampleId = $(this).data('id');
-        const arn = $(this).data('arn');
-        Swal.fire({
-            title: 'Push Invoice to SWIFT (API 2.22)',
-            text: `ARN: ${arn}`,
-            input: 'text',
-            inputLabel: 'Payment Transaction ID',
-            inputValue: 'TXN_' + Date.now(),
-            showCancelButton: true,
-            confirmButtonText: 'Generate & Push Invoice',
-        }).then((result) => {
-            if (!result.isConfirmed || !result.value) return;
-            Swal.fire({ title: 'Pushing Invoice...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-            $.post("{{ route('customs.push_invoice') }}", {
-                _token: "{{ csrf_token() }}",
-                sample_id: sampleId,
-                transaction_id: result.value
-            }).done(function(res) {
-                Swal.fire('Invoice Pushed', res.message || 'Dispatched to SWIFT.', 'success');
-            }).fail(function(xhr) {
-                Swal.fire('Error', xhr.responseJSON?.message || 'Failed to push invoice.', 'error');
+        Swal.fire({ title: 'Loading GST & Payment Info...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+        $.get("{{ route('customs.invoice_preview') }}", { sample_id: sampleId }).done(function(res) {
+            const d = res.data;
+            Swal.fire({
+                title: 'Upload & Push GST Invoice (API 2.19)',
+                width: 640,
+                html: `
+                    <div class="text-start row g-2 small">
+                        <div class="col-12 p-2 bg-light rounded border mb-1">
+                            <strong>GST No:</strong> ${d.gst_number || '<em>Not received from SWIFT yet</em>'}<br>
+                            <strong>GST Holder:</strong> ${d.gst_holder_name || '-'}<br>
+                            <strong>GST Address:</strong> ${d.gst_holder_address || '-'}<br>
+                            <strong>Payment Status:</strong> ${d.payment_status || 'INITIATED'}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">BE No (boeNo)</label>
+                            <input id="inv_boe_no" class="form-control form-control-sm" value="${d.boe_no || ''}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">Unique Transaction ID</label>
+                            <input id="inv_txn_id" class="form-control form-control-sm" value="${d.unique_transaction_id || ''}" placeholder="From 2.17 / PayU">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">Payment Transaction Status</label>
+                            <input id="inv_status" class="form-control form-control-sm" value="Success">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label mb-1">GST Invoice PDF (Accounts)</label>
+                            <input id="inv_pdf" type="file" accept="application/pdf" class="form-control form-control-sm">
+                        </div>
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: 'Upload & Push Invoice',
+                preConfirm: () => {
+                    const file = document.getElementById('inv_pdf').files[0];
+                    const txnId = $('#inv_txn_id').val().trim();
+                    if (!txnId) {
+                        Swal.showValidationMessage('Unique Transaction ID is required.');
+                        return false;
+                    }
+                    if (!file) {
+                        Swal.showValidationMessage('Please select the GST Invoice PDF prepared by Accounts.');
+                        return false;
+                    }
+                    const fd = new FormData();
+                    fd.append('_token', "{{ csrf_token() }}");
+                    fd.append('sample_id', sampleId);
+                    fd.append('boe_no', $('#inv_boe_no').val());
+                    fd.append('transaction_id', txnId);
+                    fd.append('payment_transaction_status', $('#inv_status').val());
+                    fd.append('invoice_pdf', file);
+                    return fd;
+                }
+            }).then((result) => {
+                if (!result.isConfirmed) return;
+                Swal.fire({ title: 'Pushing GST Invoice...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                $.ajax({
+                    url: "{{ route('customs.push_invoice') }}",
+                    method: 'POST',
+                    data: result.value,
+                    processData: false,
+                    contentType: false
+                }).done(function(resp) {
+                    Swal.fire('Invoice Pushed', resp.message || 'Dispatched to SWIFT.', 'success');
+                }).fail(function(xhr) {
+                    Swal.fire('Error', xhr.responseJSON?.message || 'Failed to push invoice.', 'error');
+                });
             });
+        }).fail(function(xhr) {
+            Swal.fire('Error', xhr.responseJSON?.message || 'Failed to load invoice details.', 'error');
         });
     });
 
