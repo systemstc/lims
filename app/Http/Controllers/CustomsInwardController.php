@@ -936,7 +936,7 @@ class CustomsInwardController extends Controller
     public function swiftInitiateGstPayment(Request $request): JsonResponse
     {
         $expectedSecret = env('SWIFT_LIMS_SECRET', 'tc_lims_secret_key_2026');
-        if ($request->header('X-LIMS-KEY') !== $expectedSecret) {
+        if ($expectedSecret === '' || !hash_equals((string) $expectedSecret, (string) $request->header('X-LIMS-KEY', ''))) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
         }
 
@@ -945,32 +945,70 @@ class CustomsInwardController extends Controller
             ->where('tr04_arn', $arn)
             ->first();
 
-        $amount = (float) ($request->input('amount') ?: ($sample?->tr04_total_charges ?: 1500));
-        $token = Str::random(40);
-        $uniqueTransactionId = 'TXN' . date('YmdHis') . random_int(100, 999);
+        $amount = (float) ($sample?->tr04_total_charges ?: ($request->input('amount') ?: 1500));
 
         if ($sample) {
-            PaymentLink::create([
-                'tr06_token'        => $token,
-                'tr06_reference_no' => $uniqueTransactionId,
-                'm07_customer_id'   => $sample->m07_customer_id,
-                'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
-                'tr06_payer_email'  => $sample->customer->m07_email ?: 'customs-swift@textilescommittee.nic.in',
-                'tr06_amount'       => $amount,
-                'tr06_status'       => 'PENDING',
-                'tr06_created_by'   => 1,
-                'tr06_expires_at'   => now()->addDays(7),
-                'tr06_sent_at'      => now(),
-            ]);
-
             if ($request->filled('gst_number') && $sample->customer) {
                 $sample->customer->update([
                     'm07_gst_no' => trim((string) $request->input('gst_number')),
                 ]);
             }
 
+            // Idempotent reuse if an active, unexpired PENDING link already exists for this sample
+            $existingLink = PaymentLink::where('tr06_status', 'PENDING')
+                ->where('tr06_expires_at', '>', now())
+                ->whereJsonContains('tr06_sample_ids', $sample->tr04_sample_registration_id)
+                ->orderByDesc('tr06_id')
+                ->first();
+
+            if ($existingLink && str_starts_with((string) $existingLink->tr06_reference_no, 'TXN')) {
+                return response()->json([
+                    'success'             => true,
+                    'paymentlink'         => route('payment.link.show', ['token' => $existingLink->tr06_token]),
+                    'uniqueTransactionId' => $existingLink->tr06_reference_no,
+                    'amount'              => (float) $existingLink->tr06_amount,
+                ]);
+            }
+
+            $token = Str::random(40);
+            $uniqueTransactionId = null;
+
+            for ($attempt = 0; $attempt < 5; $attempt++) {
+                $candidateTxn = 'TXN' . date('YmdHis') . strtoupper(bin2hex(random_bytes(4)));
+                try {
+                    PaymentLink::create([
+                        'tr06_token'        => $token,
+                        'tr06_reference_no' => $candidateTxn,
+                        'm07_customer_id'   => $sample->m07_customer_id,
+                        'tr06_sample_ids'   => [$sample->tr04_sample_registration_id],
+                        'tr06_payer_email'  => $sample->customer->m07_email ?: 'customs-swift@textilescommittee.nic.in',
+                        'tr06_amount'       => $amount,
+                        'tr06_status'       => 'PENDING',
+                        'tr06_created_by'   => 1,
+                        'tr06_expires_at'   => now()->addDays(7),
+                        'tr06_sent_at'      => now(),
+                    ]);
+                    $uniqueTransactionId = $candidateTxn;
+                    break;
+                } catch (\Illuminate\Database\QueryException $e) {
+                    if ($e->getCode() !== '23000' || $attempt === 4) {
+                        throw $e;
+                    }
+                }
+            }
+
             $sample->update(['tr04_swift_status' => 'PAYMENT_LINK_ISSUED']);
+
+            return response()->json([
+                'success'             => true,
+                'paymentlink'         => route('payment.link.show', ['token' => $token]),
+                'uniqueTransactionId' => $uniqueTransactionId,
+                'amount'              => $amount,
+            ]);
         }
+
+        $token = Str::random(40);
+        $uniqueTransactionId = 'TXN' . date('YmdHis') . strtoupper(bin2hex(random_bytes(4)));
 
         return response()->json([
             'success'             => true,
@@ -987,7 +1025,7 @@ class CustomsInwardController extends Controller
     public function swiftVerifyPayment(Request $request): JsonResponse
     {
         $expectedSecret = env('SWIFT_LIMS_SECRET', 'tc_lims_secret_key_2026');
-        if ($request->header('X-LIMS-KEY') !== $expectedSecret) {
+        if ($expectedSecret === '' || !hash_equals((string) $expectedSecret, (string) $request->header('X-LIMS-KEY', ''))) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
         }
 
@@ -1006,10 +1044,65 @@ class CustomsInwardController extends Controller
             default => 'PENDING',
         };
 
+        // Server-to-server PayU verify_payment fallback if still PENDING
+        if ($status === 'PENDING' && $txnId !== '') {
+            $gatewayStatus = $this->verifyTransactionWithPayu($txnId);
+            if ($gatewayStatus !== null) {
+                $status = $gatewayStatus;
+                if ($link && $status !== 'PENDING') {
+                    $link->update([
+                        'tr06_status'  => $status === 'SUCCESS' ? 'PAID' : 'FAILED',
+                        'tr06_paid_at' => $status === 'SUCCESS' ? now() : null,
+                    ]);
+                }
+            }
+        }
+
         return response()->json([
             'success'                  => true,
             'paymentTransactionStatus' => $status,
         ]);
+    }
+
+    /**
+     * Query PayU verify_payment API directly so API 2.18 doesn't rely solely on browser redirects.
+     */
+    private function verifyTransactionWithPayu(string $txnId): ?string
+    {
+        $key = (string) config('services.payu.key', '');
+        $salt = (string) config('services.payu.salt', '');
+        if ($key === '' || $salt === '') {
+            return null;
+        }
+
+        $verifyUrl = config('services.payu.mode', 'test') === 'live'
+            ? 'https://info.payu.in/merchant/postservice.php?form=2'
+            : 'https://test.payu.in/merchant/postservice.php?form=2';
+
+        try {
+            $hash = hash('sha512', "{$key}|verify_payment|{$txnId}|{$salt}");
+            $response = Http::asForm()->timeout(10)->post($verifyUrl, [
+                'key'     => $key,
+                'command' => 'verify_payment',
+                'var1'    => $txnId,
+                'hash'    => $hash,
+            ]);
+
+            if ($response->successful()) {
+                $body = $response->json();
+                $txStatus = strtolower((string) ($body['transaction_details'][$txnId]['status'] ?? ''));
+                if ($txStatus === 'success') {
+                    return 'SUCCESS';
+                }
+                if (in_array($txStatus, ['failure', 'failed', 'dropped', 'bounced', 'auto_refund'], true)) {
+                    return 'FAILED';
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning("PayU verify_payment fallback failed for {$txnId}: " . $e->getMessage());
+        }
+
+        return null;
     }
 
     /**
