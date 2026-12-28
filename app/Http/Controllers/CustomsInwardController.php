@@ -958,7 +958,7 @@ class CustomsInwardController extends Controller
             $existingLink = PaymentLink::where('tr06_status', 'PENDING')
                 ->where('tr06_expires_at', '>', now())
                 ->whereJsonContains('tr06_sample_ids', $sample->tr04_sample_registration_id)
-                ->orderByDesc('tr06_id')
+                ->orderByDesc('created_at')
                 ->first();
 
             if ($existingLink && str_starts_with((string) $existingLink->tr06_reference_no, 'TXN')) {
@@ -1034,7 +1034,7 @@ class CustomsInwardController extends Controller
 
         $link = PaymentLink::where('tr06_reference_no', $txnId)->first();
         if (!$link && $arn !== '') {
-            $link = PaymentLink::where('tr06_reference_no', 'PAY-' . $arn)->orderByDesc('tr06_id')->first();
+            $link = PaymentLink::where('tr06_reference_no', 'PAY-' . $arn)->orderByDesc('created_at')->first();
         }
 
         $rawStatus = strtoupper((string) ($link?->tr06_status ?? 'PENDING'));
