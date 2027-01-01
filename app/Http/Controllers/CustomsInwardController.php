@@ -173,21 +173,57 @@ class CustomsInwardController extends Controller
 
                 $importerName = $beMast['importerName'] ?? $rawPayload['importerName'] ?? $rawPayload['traderName'] ?? 'Customs Importer';
                 $importerIec = $beMast['ieCode'] ?? $rawPayload['iecCode'] ?? $rawPayload['importerIec'] ?? '';
+                $importerAddress = trim(implode(', ', array_filter([
+                    $beMast['address1'] ?? '',
+                    $beMast['address2'] ?? '',
+                    $beMast['city'] ?? '',
+                ])));
+                $importerPin = trim((string) ($beMast['pin'] ?? ''));
                 $chaName = $beMast['chaNo'] ?? $rawPayload['chaName'] ?? $rawPayload['cbName'] ?? 'Customs Broker';
+                $customerName = 'Dy. Commissioner of Customs';
+
+                $testMemos = $rawPayload['testMemoDetails'] ?? [];
+                $findTestMemo = function ($itemNo, $invSrNo) use ($testMemos) {
+                    foreach ($testMemos as $m) {
+                        if ((string) ($m['itemNo'] ?? '') === (string) $itemNo && (string) ($m['invNo'] ?? '1') === (string) $invSrNo) {
+                            return $m;
+                        }
+                    }
+                    return $testMemos[0] ?? null;
+                };
+                $firstMemo = $findTestMemo($itemNo, $beItem->invoice_sr_no ?? '1');
+                $testMemoNo = trim((string) ($firstMemo['testMemoNO'] ?? ''));
+
                 $goodsDescription = trim(($beItemPayload['itemDesc1'] ?? '') . ' ' . ($beItemPayload['itemDesc2'] ?? ''))
                     ?: ($rawPayload['goodsDescription'] ?? $rawPayload['itemDescription'] ?? 'Textile consignment under Customs Clearance');
 
-                $beItemsList = $allBeItems->map(function ($it) use ($findItemPayload, $rawPayload) {
+                // Check existing LIMS registrations for this BE (by BE+TestMemo, ARN, or BE+Item)
+                $existingRegs = SampleRegistration::where('tr04_be_no', $boeNo)
+                    ->get(['tr04_arn', 'tr04_reference_id', 'tr04_reference_no', 'tr04_item_seq_no']);
+                $regByArn = $existingRegs->filter(fn ($r) => !empty($r->tr04_arn))->keyBy('tr04_arn');
+                $regByMemo = $existingRegs->filter(fn ($r) => !empty($r->tr04_reference_no))->keyBy('tr04_reference_no');
+                $regByItemNo = $existingRegs->keyBy(fn ($r) => (string) $r->tr04_item_seq_no);
+
+                $beItemsList = $allBeItems->map(function ($it) use ($findItemPayload, $findTestMemo, $rawPayload, $regByArn, $regByMemo, $regByItemNo) {
                     $p = $findItemPayload($it->item_no ?? 1, $it->invoice_sr_no ?? '1');
+                    $memo = $findTestMemo($it->item_no ?? 1, $it->invoice_sr_no ?? '1');
+                    $memoNo = trim((string) ($memo['testMemoNO'] ?? ''));
                     $desc = trim(($p['itemDesc1'] ?? '') . ' ' . ($p['itemDesc2'] ?? ''))
                         ?: ($rawPayload['goodsDescription'] ?? 'Textile consignment under Customs Clearance');
+                    $existing = (!empty($it->arn) ? ($regByArn[$it->arn] ?? null) : null)
+                        ?? ($memoNo !== '' ? ($regByMemo[$memoNo] ?? null) : null)
+                        ?? ($regByItemNo[(string) ($it->item_no ?? '')] ?? null);
+                    $limsRef = $existing?->tr04_reference_id ?: ($it->lims_sample_id ?? null);
+
                     return [
                         'arn'               => $it->arn ?? null,
                         'item_no'           => $it->item_no ?? 1,
                         'invoice_sr_no'     => $it->invoice_sr_no ?? '1',
                         'cth_no'            => $it->cth_no ?? ($p['cth'] ?? ''),
+                        'test_memo_no'      => $memoNo,
                         'status'            => $it->status ?? 'PENDING',
-                        'lims_sample_id'    => $it->lims_sample_id ?? null,
+                        'lims_sample_id'    => $limsRef,
+                        'is_registered'     => !empty($limsRef),
                         'goods_description' => $desc,
                     ];
                 })->values()->toArray();
@@ -228,13 +264,17 @@ class CustomsInwardController extends Controller
                         'arn'               => $arn,
                         'item_no'           => $itemNo,
                         'cth_no'            => $cthNo,
-                        'importer_name'     => $importerName,
-                        'importer_iec'      => $importerIec,
+                        'customer_name'     => $customerName,
+                        'test_memo_no'      => $testMemoNo,
+                        'buyer_name'        => $importerName,
+                        'buyer_iec'         => $importerIec,
+                        'buyer_address'     => $importerAddress,
+                        'buyer_pin'         => $importerPin,
                         'cha_name'          => $chaName,
                         'goods_description' => $goodsDescription,
                         'supporting_docs'   => $supportingDocs,
                         'suggested_tests'   => $mappedSuggestedTests,
-                        'lims_sample_id'    => $beItem->lims_sample_id ?? null,
+                        'lims_sample_id'    => $beItemsList[0]['lims_sample_id'] ?? ($beItem->lims_sample_id ?? null),
                         'be_items'          => $beItemsList,
                     ],
                 ]);
@@ -313,8 +353,12 @@ class CustomsInwardController extends Controller
             'site_id'           => 'required|string|max:20',
             'arn'               => 'nullable|string|max:60',
             'item_no'           => 'nullable|integer',
-            'importer_name'     => 'required|string|max:255',
-            'importer_iec'      => 'nullable|string|max:30',
+            'test_memo_no'      => 'nullable|string|max:100',
+            'customer_name'     => 'required|string|max:255',
+            'buyer_name'        => 'nullable|string|max:255',
+            'buyer_iec'         => 'nullable|string|max:30',
+            'buyer_address'     => 'nullable|string|max:500',
+            'buyer_pin'         => 'nullable|string|max:20',
             'cha_name'          => 'nullable|string|max:255',
             'goods_description' => 'nullable|string',
             'department_id'     => 'required|exists:m13_departments,m13_department_id',
@@ -340,19 +384,85 @@ class CustomsInwardController extends Controller
             $userId = ($rawUserId && $rawUserId > 0) ? (int)$rawUserId : 1;
             $custodyUserId = ($rawUserId && $rawUserId > 0) ? (int)$rawUserId : null;
 
-            // 1. Resolve or create paying/reporting Customer (Importer) in LIMS
-            $importerName = trim($request->input('importer_name'));
-            $customer = Customer::where('m07_name', $importerName)->first();
+            // 0. Prevent duplicate registration by (BE No + Test Memo No), ARN, or (BE No + Item Seq No)
+            $inputArn = trim((string) $request->input('arn', ''));
+            $testMemoNo = trim((string) $request->input('test_memo_no', ''));
 
-            if (!$customer) {
-                $customer = Customer::create([
-                    'm04_ro_id'             => $roId,
-                    'm09_customer_type_id'  => 1, // Commercial
-                    'm07_name'              => $importerName,
-                    'm07_iec'               => $request->input('importer_iec', ''),
-                    'm07_status'            => 'ACTIVE',
-                    'tr01_created_by'       => $userId,
+            $duplicate = SampleRegistration::where(function ($q) use ($inputArn, $testMemoNo, $request) {
+                if ($testMemoNo !== '') {
+                    $q->where('tr04_be_no', $request->boe_no)
+                      ->where('tr04_reference_no', $testMemoNo);
+                } elseif ($inputArn !== '') {
+                    $q->where('tr04_arn', $inputArn);
+                } else {
+                    $q->where('tr04_be_no', $request->boe_no)
+                      ->where('tr04_item_seq_no', $request->item_no ?? 1);
+                }
+            })->first();
+
+            if ($duplicate) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => "Duplicate blocked: BE #{$request->boe_no}" . ($testMemoNo !== '' ? " / Test Memo #{$testMemoNo}" : '') . " is already registered in LIMS (Reference ID: {$duplicate->tr04_reference_id}).",
+                ], 409);
+            }
+
+            // 1. Resolve or create Customer in m07_customers (default: Dy. Commissioner of Customs, editable)
+            $customerName = trim((string) $request->input('customer_name', 'Dy. Commissioner of Customs')) ?: 'Dy. Commissioner of Customs';
+            $customer = Customer::where('m07_name', $customerName)->first()
+                ?? Customer::create([
+                    'm04_ro_id'            => $roId,
+                    'm09_customer_type_id' => 1, // Commercial
+                    'm07_name'             => $customerName,
+                    'm07_status'           => 'ACTIVE',
                 ]);
+
+            // 1b. Resolve or create Buyer (Importer from beMast) -> m07_buyer_id
+            $buyerId = null;
+            $buyerName = trim((string) $request->input('buyer_name', ''));
+            $buyerIec = trim((string) $request->input('buyer_iec', ''));
+            $buyerAddress = trim((string) $request->input('buyer_address', ''));
+            $buyerPin = trim((string) $request->input('buyer_pin', ''));
+            if ($buyerName !== '') {
+                $buyer = ($buyerIec !== '' ? Customer::where('m07_iec_code', $buyerIec)->first() : null)
+                    ?? Customer::where('m07_name', $buyerName)->first();
+
+                if (!$buyer) {
+                    $buyer = Customer::create([
+                        'm04_ro_id'            => $roId,
+                        'm09_customer_type_id' => 1,
+                        'm07_name'             => $buyerName,
+                        'm07_iec_code'         => $buyerIec ?: null,
+                        'm07_address'          => $buyerAddress ?: null,
+                        'm07_pincode'          => $buyerPin ?: null,
+                        'm07_status'           => 'ACTIVE',
+                    ]);
+                } else {
+                    $updates = array_filter([
+                        'm07_iec_code' => empty($buyer->m07_iec_code) && $buyerIec !== '' ? $buyerIec : null,
+                        'm07_address'  => empty($buyer->m07_address) && $buyerAddress !== '' ? $buyerAddress : null,
+                        'm07_pincode'  => empty($buyer->m07_pincode) && $buyerPin !== '' ? $buyerPin : null,
+                    ]);
+                    if (!empty($updates)) {
+                        $buyer->update($updates);
+                    }
+                }
+                $buyerId = $buyer->m07_customer_id;
+            }
+
+            // 1c. Resolve or create CHA / Customs Broker (beMast.chaNo) -> m07_cha_id
+            $chaId = null;
+            $chaName = trim((string) $request->input('cha_name', ''));
+            if ($chaName !== '' && strcasecmp($chaName, 'Customs Broker') !== 0) {
+                $cha = Customer::where('m07_name', $chaName)->first()
+                    ?? Customer::create([
+                        'm04_ro_id'            => $roId,
+                        'm09_customer_type_id' => 1,
+                        'm07_name'             => $chaName,
+                        'm07_status'           => 'ACTIVE',
+                    ]);
+                $chaId = $cha->m07_customer_id;
             }
 
             // 2. Process tests in Bucket B: Match or auto-create in m12_tests
@@ -421,12 +531,14 @@ class CustomsInwardController extends Controller
                 'tr04_commercial_type'      => 1,
                 'm07_customer_id'           => $customer->m07_customer_id,
                 'm08_customer_location_id'  => 0,
+                'm07_buyer_id'              => $buyerId,
+                'm07_cha_id'                => $chaId,
                 'tr04_payment_by'           => 'first_party',
                 'tr04_report_to'            => json_encode(['first_party']),
-                'tr04_reference_no'         => $arn,
+                'tr04_reference_no'         => $testMemoNo !== '' ? $testMemoNo : $arn,
                 'tr04_reference_date'       => $request->boe_date,
                 'tr04_received_via'         => 'Customs Physical Inward',
-                'tr04_details'              => "Customs SWIFT BE: {$request->boe_no}, Port: {$request->site_id}, Item: " . ($request->item_no ?? 1),
+                'tr04_details'              => "Customs SWIFT BE: {$request->boe_no}" . ($testMemoNo !== '' ? ", Test Memo: {$testMemoNo}" : '') . ", Port: {$request->site_id}, Item: " . ($request->item_no ?? 1),
                 'm13_department_id'         => $request->department_id,
                 'm14_lab_sample_id'         => $request->lab_sample_id,
                 'tr04_sample_type'          => $request->priority,
@@ -656,7 +768,8 @@ class CustomsInwardController extends Controller
      */
     public function getPaymentPreview(Request $request): JsonResponse
     {
-        $sample = SampleRegistration::where('tr04_sample_registration_id', $request->sample_id)
+        $sample = SampleRegistration::with('ro')
+            ->where('tr04_sample_registration_id', $request->sample_id)
             ->orWhere('tr04_reference_id', $request->sample_id)
             ->firstOrFail();
 
@@ -673,7 +786,13 @@ class CustomsInwardController extends Controller
         } catch (\Throwable $e) {
         }
 
-        $amount = number_format((float) ($sample->tr04_total_charges ?: 1500), 2, '.', '');
+        $totalAmount = round((float) ($sample->tr04_total_charges ?: 1500), 2);
+        $baseAmount = $sample->tr04_testing_charges > 0
+            ? round((float) $sample->tr04_testing_charges, 2)
+            : round($totalAmount / 1.18, 2);
+        $gstAmount = round($totalAmount - $baseAmount, 2);
+        $region = strtoupper(trim((string) ($sample->ro->m04_ro_name ?? 'MUMBAI')));
+        $region = preg_replace('/[^A-Z0-9_ ]/', '', $region) ?: 'MUMBAI';
 
         return response()->json([
             'success' => true,
@@ -681,25 +800,31 @@ class CustomsInwardController extends Controller
                 'sample_id'           => $sample->tr04_sample_registration_id,
                 'boe_no'              => $boeNo,
                 'arn'                 => trim((string) $sample->tr04_arn),
-                'amount'              => $amount,
+                'base_amount'         => number_format($baseAmount, 2, '.', ''),
+                'gst_amount'          => number_format($gstAmount, 2, '.', ''),
+                'amount'              => number_format($totalAmount, 2, '.', ''),
+                'region'              => $region,
                 'payment_purpose'     => 'For clearing the payment details from PGA',
                 'application_status'  => 'Approved for the payment of Item',
                 'hsn_code'            => $hsnCode,
                 'product_description' => trim((string) ($sample->tr04_sample_description ?? '')),
                 'no_of_sample'        => (string) ($sample->tr04_number_of_samples ?: 1),
-                'total_amount'        => $amount,
+                'total_amount'        => number_format($totalAmount, 2, '.', ''),
             ],
         ]);
     }
 
     /**
-     * Push payment details to SWIFT (API 2.16 nocPaymentDetails).
+     * Push payment details to SWIFT (API 2.16 nocPaymentDetails + PayGov baseAmount/gstAmount/region).
      */
     public function pushPaymentRequest(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'sample_id'           => 'required',
             'amount'              => 'required|numeric|min:0.01',
+            'base_amount'         => 'nullable|numeric|min:0',
+            'gst_amount'          => 'nullable|numeric|min:0',
+            'region'              => 'nullable|string|max:60',
             'boe_no'              => 'nullable|string',
             'payment_purpose'     => 'nullable|string',
             'application_status'  => 'nullable|string',
@@ -729,7 +854,20 @@ class CustomsInwardController extends Controller
                 ], 422);
             }
 
-            $amount = round((float) $request->amount, 2);
+            $baseAmount = $request->filled('base_amount') ? round((float) $request->base_amount, 2) : null;
+            $gstAmount = $request->filled('gst_amount') ? round((float) $request->gst_amount, 2) : null;
+            $amount = ($baseAmount !== null && $gstAmount !== null)
+                ? round($baseAmount + $gstAmount, 2)
+                : round((float) $request->amount, 2);
+
+            if ($baseAmount !== null && $gstAmount !== null && abs(($baseAmount + $gstAmount) - (float) $request->amount) >= 0.01) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Payment Amount must equal Base Amount + GST Amount.',
+                ], 422);
+            }
+
+            $region = strtoupper(trim((string) ($request->region ?? '')));
             $totalAmount = round((float) ($request->total_amount ?: $amount), 2);
             $boeNo = trim((string) ($request->boe_no ?: $sample->tr04_be_no));
             $paymentPurpose = trim((string) ($request->payment_purpose ?: 'For clearing the payment details from PGA'));
@@ -743,6 +881,9 @@ class CustomsInwardController extends Controller
                 'arn'                 => trim($sample->tr04_arn),
                 'boe_no'              => $boeNo ?: null,
                 'amount'              => $amount,
+                'base_amount'         => $baseAmount,
+                'gst_amount'          => $gstAmount,
+                'region'              => $region ?: null,
                 'payment_purpose'     => $paymentPurpose,
                 'application_status'  => $applicationStatus,
                 'hsn_code'            => $hsnCode ?: null,
@@ -1106,6 +1247,38 @@ class CustomsInwardController extends Controller
     }
 
     /**
+     * Internal webhook (called by SWIFT middleware when PayGov pushes transaction outcome):
+     * Updates SampleRegistration payment & SWIFT status.
+     */
+    public function swiftPayGovCallback(Request $request): JsonResponse
+    {
+        $expectedSecret = env('SWIFT_LIMS_SECRET', 'tc_lims_secret_key_2026');
+        if ($expectedSecret === '' || !hash_equals((string) $expectedSecret, (string) $request->header('X-LIMS-KEY', ''))) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
+        $arn = trim((string) $request->input('arn', ''));
+        $status = strtoupper(trim((string) $request->input('payment_status', '')));
+        $sample = SampleRegistration::where('tr04_arn', $arn)->first();
+
+        if ($sample) {
+            if ($status === 'SUCCESS') {
+                $sample->update([
+                    'tr04_payment_status' => 'PAID',
+                    'tr04_swift_status'   => 'PAYMENT_SUCCESS',
+                    'tr04_total_charges'  => (float) ($request->input('total_amount') ?: $sample->tr04_total_charges),
+                ]);
+            } elseif ($status === 'FAILED') {
+                $sample->update([
+                    'tr04_swift_status' => 'PAYMENT_FAILED',
+                ]);
+            }
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
      * Load captured GST details & transaction ID for Accounts Invoice Upload modal (API 2.19).
      */
     public function getInvoicePreview(Request $request): JsonResponse
@@ -1129,7 +1302,7 @@ class CustomsInwardController extends Controller
                 'sample_id'             => $sample->tr04_sample_registration_id,
                 'arn'                   => trim((string) $sample->tr04_arn),
                 'boe_no'                => (string) ($payment?->boe_no ?? $sample->tr04_be_no ?? ''),
-                'unique_transaction_id' => (string) ($payment?->unique_transaction_id ?? $payment?->transaction_id ?? ''),
+                'unique_transaction_id' => (string) ($payment?->sure_pay_txn_id ?? $payment?->order_id ?? $payment?->unique_transaction_id ?? $payment?->transaction_id ?? ''),
                 'gst_number'            => (string) ($payment?->gst_number ?? ''),
                 'gst_holder_name'       => (string) ($payment?->gst_holder_name ?? ''),
                 'gst_holder_address'    => (string) ($payment?->gst_holder_address ?? ''),

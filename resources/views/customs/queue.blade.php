@@ -186,9 +186,21 @@ $(document).ready(function() {
                             <label class="form-label mb-1">ARN (arn)</label>
                             <input id="pay_arn" class="form-control form-control-sm" value="${d.arn || ''}" readonly>
                         </div>
+                        <div class="col-md-4">
+                            <label class="form-label mb-1">Base Amount (baseAmount)</label>
+                            <input id="pay_base_amount" type="number" step="0.01" class="form-control form-control-sm" value="${d.base_amount || ''}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label mb-1">Total GST (gstAmount)</label>
+                            <input id="pay_gst_amount" type="number" step="0.01" class="form-control form-control-sm" value="${d.gst_amount || '0.00'}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label mb-1">Total Payable (paymentAmount)</label>
+                            <input id="pay_amount" type="number" step="0.01" class="form-control form-control-sm" value="${d.amount || ''}" readonly>
+                        </div>
                         <div class="col-md-6">
-                            <label class="form-label mb-1">Payment Amount (paymentAmount)</label>
-                            <input id="pay_amount" type="number" step="0.01" class="form-control form-control-sm" value="${d.amount || ''}">
+                            <label class="form-label mb-1">Region (region)</label>
+                            <input id="pay_region" class="form-control form-control-sm" value="${d.region || 'MUMBAI'}" placeholder="e.g. MUMBAI, DELHI">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label mb-1">HSN / CTH Code (hsnCode)</label>
@@ -216,13 +228,26 @@ $(document).ready(function() {
                         </div>
                     </div>
                 `,
+                didOpen: () => {
+                    const syncTotals = () => {
+                        const base = parseFloat($('#pay_base_amount').val() || 0);
+                        const gst = parseFloat($('#pay_gst_amount').val() || 0);
+                        const sum = (base + gst).toFixed(2);
+                        $('#pay_amount').val(sum);
+                        $('#pay_total').val(sum);
+                    };
+                    $('#pay_base_amount, #pay_gst_amount').on('input', syncTotals);
+                },
                 showCancelButton: true,
                 confirmButtonText: 'Push to SWIFT (2.16)',
                 preConfirm: () => ({
                     _token: "{{ csrf_token() }}",
                     sample_id: sampleId,
                     boe_no: $('#pay_boe_no').val(),
+                    base_amount: $('#pay_base_amount').val(),
+                    gst_amount: $('#pay_gst_amount').val(),
                     amount: $('#pay_amount').val(),
+                    region: $('#pay_region').val(),
                     hsn_code: $('#pay_hsn').val(),
                     payment_purpose: $('#pay_purpose').val(),
                     application_status: $('#pay_status').val(),

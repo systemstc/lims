@@ -497,10 +497,12 @@ Route::post('/payment/payu/webhook', [PayUController::class, 'handleWebhook'])
     ->withoutMiddleware($payuStatelessMiddleware)
     ->name('payment.payu.webhook');
 
-// Internal SWIFT Middleware -> LIMS Payment Hooks (API 2.17 & 2.18)
+// Internal SWIFT Middleware -> LIMS Payment Hooks (API 2.17, 2.18 & PayGov)
 Route::post('/api/v1/swift/payment/initiate-gst', [CustomsInwardController::class, 'swiftInitiateGstPayment'])
     ->withoutMiddleware($payuStatelessMiddleware);
 Route::post('/api/v1/swift/payment/verify', [CustomsInwardController::class, 'swiftVerifyPayment'])
+    ->withoutMiddleware($payuStatelessMiddleware);
+Route::post('/api/v1/swift/payment/paygov-callback', [CustomsInwardController::class, 'swiftPayGovCallback'])
     ->withoutMiddleware($payuStatelessMiddleware);
 
 

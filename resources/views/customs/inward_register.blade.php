@@ -80,14 +80,33 @@
                                         <div class="col-12 d-none" id="be_item_selector_wrap">
                                             <label class="form-label text-primary small fw-bold mb-1">Select BE Item / ARN <span class="text-danger">*</span></label>
                                             <select class="form-select form-select-sm border-primary" id="be_item_selector"></select>
+                                            <div id="registered_item_alert" class="alert alert-warning py-1 px-2 mt-2 mb-0 small d-none">
+                                                Already registered in LIMS (<strong id="registered_item_ref"></strong>). Select another item to avoid duplicate registration.
+                                            </div>
                                         </div>
                                         <div class="col-sm-6">
-                                            <label class="form-label text-muted small mb-0">Importer / Trader Name <span class="text-danger">*</span></label>
-                                            <input type="text" class="form-control form-control-sm fw-bold" id="importer_name" name="importer_name" placeholder="Importer Name" required>
+                                            <label class="form-label text-muted small mb-0">Customer Name (Editable) <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control form-control-sm fw-bold" id="customer_name" name="customer_name" value="Dy. Commissioner of Customs" required>
                                         </div>
                                         <div class="col-sm-6">
-                                            <label class="form-label text-muted small mb-0">Importer IEC Code</label>
-                                            <input type="text" class="form-control form-control-sm" id="importer_iec" name="importer_iec" placeholder="e.g. 0588001234">
+                                            <label class="form-label text-muted small mb-0">Test Memo No (from SWIFT)</label>
+                                            <input type="text" class="form-control form-control-sm fw-bold" id="test_memo_no" name="test_memo_no" placeholder="e.g. 1000019">
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="form-label text-muted small mb-0">Buyer / Importer Name (beMast)</label>
+                                            <input type="text" class="form-control form-control-sm" id="buyer_name" name="buyer_name" placeholder="Importer / Buyer Name">
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="form-label text-muted small mb-0">Buyer IEC Code</label>
+                                            <input type="text" class="form-control form-control-sm" id="buyer_iec" name="buyer_iec" placeholder="e.g. CUYPS2056N">
+                                        </div>
+                                        <div class="col-sm-9">
+                                            <label class="form-label text-muted small mb-0">Buyer Address</label>
+                                            <input type="text" class="form-control form-control-sm" id="buyer_address" name="buyer_address" placeholder="Address from BE Master">
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <label class="form-label text-muted small mb-0">PIN Code</label>
+                                            <input type="text" class="form-control form-control-sm" id="buyer_pin" name="buyer_pin" placeholder="PIN">
                                         </div>
                                         <div class="col-sm-6">
                                             <label class="form-label text-muted small mb-0">Customs Broker (CHA)</label>
@@ -427,27 +446,48 @@ $(document).ready(function() {
                     $('#cth_no').val(data.cth_no || '');
 
                     $('#badge_be_display').text('BE #' + data.boe_no + ' (' + data.site_id + ')');
-                    $('#importer_name').val(data.importer_name);
-                    $('#importer_iec').val(data.importer_iec);
+                    $('#customer_name').val(data.customer_name || 'Dy. Commissioner of Customs');
+                    $('#test_memo_no').val(data.test_memo_no || '');
+                    $('#buyer_name').val(data.buyer_name || '');
+                    $('#buyer_iec').val(data.buyer_iec || '');
+                    $('#buyer_address').val(data.buyer_address || '');
+                    $('#buyer_pin').val(data.buyer_pin || '');
                     $('#cha_name').val(data.cha_name);
                     $('#display_site_id').val(data.site_id);
                     $('#display_item_no').val(data.item_no || 1);
                     $('#goods_description').val(data.goods_description);
                     $('#sample_mark').val('BE/' + data.boe_no + '/ITM' + (data.item_no || 1));
 
+                    const updateRegisteredBanner = (itemObj) => {
+                        if (itemObj && itemObj.is_registered) {
+                            $('#registered_item_ref').text(itemObj.lims_sample_id);
+                            $('#registered_item_alert').removeClass('d-none');
+                            $('#btn_register_sample').prop('disabled', true);
+                        } else {
+                            $('#registered_item_alert').addClass('d-none');
+                            $('#btn_register_sample').prop('disabled', false);
+                        }
+                    };
+
                     // Item / ARN Selector (when BE has multiple items)
                     window.currentBeItems = data.be_items || [];
                     if (window.currentBeItems.length > 0) {
                         let opts = '';
+                        let activeItem = window.currentBeItems[0];
                         window.currentBeItems.forEach((it, idx) => {
                             const selected = (it.arn === data.arn) ? 'selected' : '';
-                            const regTag = it.lims_sample_id ? ' [Registered]' : '';
-                            opts += `<option value="${idx}" ${selected}>Item ${it.item_no} (Inv ${it.invoice_sr_no}) — ${it.arn || 'No ARN'} — CTH ${it.cth_no || 'N/A'}${regTag}</option>`;
+                            if (selected) activeItem = it;
+                            const regTag = it.is_registered ? ` [REGISTERED: ${it.lims_sample_id}]` : '';
+                            const styleAttr = it.is_registered ? ' style="background-color:#d1e7dd;color:#0f5132;font-weight:600;"' : '';
+                            const memoTag = it.test_memo_no ? ` | Memo ${it.test_memo_no}` : '';
+                            opts += `<option value="${idx}" ${selected}${styleAttr}>Item ${it.item_no} (Inv ${it.invoice_sr_no})${memoTag} — ${it.arn || 'No ARN'} — CTH ${it.cth_no || 'N/A'}${regTag}</option>`;
                         });
                         $('#be_item_selector').html(opts);
                         $('#be_item_selector_wrap').removeClass('d-none');
+                        updateRegisteredBanner(activeItem);
                     } else {
                         $('#be_item_selector_wrap').addClass('d-none');
+                        updateRegisteredBanner(null);
                     }
 
                     // Supporting Docs
@@ -520,10 +560,21 @@ $(document).ready(function() {
         $('#item_no').val(it.item_no || 1);
         $('#cth_no').val(it.cth_no || '');
         $('#display_item_no').val(it.item_no || 1);
+        if (it.test_memo_no) {
+            $('#test_memo_no').val(it.test_memo_no);
+        }
         if (it.goods_description) {
             $('#goods_description').val(it.goods_description);
         }
         $('#sample_mark').val('BE/' + $('#boe_no').val() + '/ITM' + (it.item_no || 1));
+        if (it.is_registered) {
+            $('#registered_item_ref').text(it.lims_sample_id);
+            $('#registered_item_alert').removeClass('d-none');
+            $('#btn_register_sample').prop('disabled', true);
+        } else {
+            $('#registered_item_alert').addClass('d-none');
+            $('#btn_register_sample').prop('disabled', false);
+        }
     });
 
     // Enter key triggers search
@@ -746,7 +797,7 @@ $(document).ready(function() {
     // Register Customs Sample into LIMS
     $('#btn_register_sample').on('click', function() {
         const boeNo = $('#boe_no').val().trim();
-        const importerName = $('#importer_name').val().trim();
+        const customerName = $('#customer_name').val().trim();
         const deptId = $('#department_id').val();
         const labSampleId = $('#lab_sample_id').val();
 
@@ -755,8 +806,8 @@ $(document).ready(function() {
             return;
         }
 
-        if (!importerName) {
-            Swal.fire('Missing Importer Name', 'Please specify the Importer / Consignee name.', 'warning');
+        if (!customerName) {
+            Swal.fire('Missing Customer Name', 'Please specify the Customer Name.', 'warning');
             return;
         }
 
@@ -786,8 +837,12 @@ $(document).ready(function() {
                     site_id: $('#site_id').val() || 'INMAA1',
                     arn: $('#arn').val(),
                     item_no: $('#item_no').val() || 1,
-                    importer_name: importerName,
-                    importer_iec: $('#importer_iec').val(),
+                    customer_name: customerName,
+                    test_memo_no: $('#test_memo_no').val(),
+                    buyer_name: $('#buyer_name').val(),
+                    buyer_iec: $('#buyer_iec').val(),
+                    buyer_address: $('#buyer_address').val(),
+                    buyer_pin: $('#buyer_pin').val(),
                     cha_name: $('#cha_name').val(),
                     goods_description: $('#goods_description').val(),
                     department_id: deptId,
